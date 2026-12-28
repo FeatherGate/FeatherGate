@@ -1,0 +1,77 @@
+# Go build and test output
+/gateway
+/feathergate
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Frontend dependencies and generated output
+/frontend/node_modules/
+/frontend/dist/
+.pnpm-store/
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime state, databases, backups, and logs
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.lock
+*.log
+*.bak
+*.backup
+
+# Secrets and machine-local configuration
+admin-credentials.json*
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+authorized_keys
+known_hosts
+
+# Go workspace and local caches
+go.work
+go.work.sum
+.cache/
+.gocache/
+.gomodcache/
+.gotmp/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.swp
+*~
+
+# Product build artifacts
+/build/
+*.tar
+*.tar.gz
+*.tgz
+# Private operations evidence
+/SOURCE-PROVENANCE.md
+/DEPLOYMENT-AUDIT-*.md
+/production-source-manifest.json

@@ -1,0 +1,10 @@
+# Development only. Trust Caddy's local CA in your browser.
+https://localhost, https://api.localhost {
+    bind 127.0.0.1
+    tls internal
+    @health path /health
+    respond @health 404
+    reverse_proxy 127.0.0.1:8080 {
+        header_up CF-Connecting-IP {remote_host}
+    }
+}

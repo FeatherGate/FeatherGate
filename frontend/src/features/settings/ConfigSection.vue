@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import { settingsText as t } from '../../i18n/messages/settings.ts'
+import { running } from '../../providerWork'
+import ImportSettingsDiff from './ImportSettingsDiff.vue'
+import type { ConfigTransfer } from './transfer.ts'
+
+const props = defineProps<{ transfer: ConfigTransfer; saving: boolean }>()
+const { importFile, preview, previewing, decisions, exportConfig, selectImport, previewImport, applyImport } = props.transfer
+</script>
+
+<template>
+  <section class="panel settings-section">
+    <header><p class="eyebrow">Portable config</p><h2>{{ t('transferTitle') }}</h2><p>{{ t('transferHelp') }}</p></header>
+    <div class="config-columns">
+      <div class="config-card">
+        <strong>{{ t('exportJSON') }}</strong>
+        <p>{{ t('exportHelp') }}</p>
+        <button class="button button--secondary" type="button" @click="exportConfig">{{ t('download') }}</button>
+      </div>
+      <div class="config-card">
+        <strong>{{ t('importJSON') }}</strong>
+        <p>{{ t('importHelp') }}</p>
+        <label class="file-button">{{ t('chooseFile') }}<input type="file" accept="application/json,.json" @change="selectImport" /></label>
+        <small v-if="importFile">{{ t('selected', { file: importFile.name }) }}</small>
+        <button class="button button--primary" type="button" :disabled="!importFile || previewing" @click="previewImport">{{ previewing ? t('previewing') : t('preview') }}</button>
+      </div>
+    </div>
+    <div v-if="preview" class="import-preview">
+      <header>
+        <div><p class="eyebrow">Diff preview</p><h3>{{ t('changes') }}</h3></div>
+        <span>{{ t('counts', { added: preview.additions.length, modified: preview.modifications.length, conflicts: preview.conflicts.length }) }}<template v-if="preview.settings.length"> · {{ t('settingsCount', { count: preview.settings.length }) }}</template></span>
+      </header>
+      <ImportSettingsDiff :changes="preview.settings" />
+      <section v-if="preview.additions.length">
+        <h4>{{ t('additions') }}</h4>
+        <ul><li v-for="item in preview.additions" :key="item.id"><strong>{{ item.kind }} · {{ item.name }}</strong><span>{{ item.summary }}</span></li></ul>
+      </section>
+      <section v-if="preview.modifications.length">
+        <h4>{{ t('modifications') }}</h4>
+        <ul><li v-for="item in preview.modifications" :key="item.id"><strong>{{ item.kind }} · {{ item.name }}</strong><span>{{ item.summary }}</span></li></ul>
+      </section>
+      <section v-if="preview.conflicts.length">
+        <h4>{{ t('conflicts') }}</h4>
+        <div class="conflict-list">
+          <article v-for="item in preview.conflicts" :key="item.id">
+            <strong>{{ item.kind }} · {{ item.name }}</strong>
+            <p>{{ item.summary }}</p>
+            <div class="segmented">
+              <label><input v-model="decisions[item.id]" type="radio" value="current" />{{ t('keepCurrent') }}</label>
+              <label><input v-model="decisions[item.id]" type="radio" value="incoming" />{{ t('useIncoming') }}</label>
+            </div>
+          </article>
+        </div>
+      </section>
+      <div class="form-actions">
+        <button class="button button--quiet" type="button" @click="preview = null">{{ t('cancelPreview') }}</button>
+        <button class="button button--primary" type="button" :disabled="saving || running.size > 0" @click="applyImport">{{ t('apply') }}</button>
+      </div>
+    </div>
+  </section>
+</template>

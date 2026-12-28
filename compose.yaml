@@ -1,0 +1,45 @@
+x-hosts: &hosts
+  GATEWAY_ADMIN_HOST: ${GATEWAY_ADMIN_HOST:-localhost}
+  GATEWAY_API_HOST: ${GATEWAY_API_HOST:-127.0.0.1}
+
+services:
+  gateway:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      <<: *hosts
+      GATEWAY_LISTEN: 127.0.0.1:8080
+    # Only Caddy listens on these ports in the shared network namespace.
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:80:80"
+      - "${GATEWAY_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - gateway-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # The gateway accepts the original client address only from loopback.
+    network_mode: service:gateway
+    depends_on:
+      gateway:
+        condition: service_started
+        restart: true
+    environment:
+      <<: *hosts
+      # This bind is inside the container. Host publishing defaults to loopback.
+      GATEWAY_BIND: 0.0.0.0
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  gateway-data:
+  caddy-data:
+  caddy-config:

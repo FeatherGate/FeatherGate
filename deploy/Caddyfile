@@ -1,0 +1,12 @@
+{
+	# IP clients can omit SNI when calling the local API.
+	default_sni {$GATEWAY_API_HOST:127.0.0.1}
+	default_bind {$GATEWAY_BIND:127.0.0.1}
+}
+
+https://{$GATEWAY_ADMIN_HOST:localhost}, https://{$GATEWAY_API_HOST:127.0.0.1} {
+	respond /health 404
+	reverse_proxy 127.0.0.1:8080 {
+		header_up CF-Connecting-IP {remote_host}
+	}
+}

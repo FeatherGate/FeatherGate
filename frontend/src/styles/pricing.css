@@ -1,0 +1,9 @@
+.gw-pricing-provider-filter {
+  width: auto;
+  max-width: 240px;
+}
+
+.gw-pricing-cooldown {
+  color: var(--amber);
+  font-weight: 700;
+}

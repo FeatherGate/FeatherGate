@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { axisTicks, chartLayout } from './chart.ts'
+import { costComposition } from './composition.ts'
+import { describeChange, relativeChange } from './metrics.ts'
+import { sortRows, usageColumns, usageCSV } from './table.ts'
+import { chooseRange, drillInto, readView, requestsHref, usageQuery, viewHash, viewRange } from './view.ts'
+
+const NOW = Date.parse('2026-12-20T16:30:00Z') // 00:30 on the 21st in Asia/Shanghai
+const day = 86_400_000
+
+test('ranges are Shanghai calendar days, also just after midnight there', () => {
+  const range = (key, extra) => viewRange({ range: key, from: '', to: '', ...extra }, NOW).map(ms => new Date(ms).toISOString())
+  assert.deepEqual(range('today'), ['2026-12-20T16:00:00.000Z', '2026-12-20T16:30:00.000Z'])
+  assert.deepEqual(range('7d'), ['2026-12-14T16:00:00.000Z', '2026-12-20T16:30:00.000Z'])
+  assert.deepEqual(range('custom', { from: '2026-12-01', to: '2026-12-02' }), ['2026-11-30T16:00:00.000Z', '2026-12-02T16:00:00.000Z'])
+  assert.throws(() => range('custom', { from: '2026-12-10', to: '2026-12-01' }))
+  assert.throws(() => range('custom', { from: '2026-02-30', to: '2026-03-03' }))
+  assert.deepEqual(range('custom', { from: '2026-12-21', to: '2026-12-21' }), range('today'))
+  assert.deepEqual(viewRange({ range: 'today' }, NOW - 1_800_000), [NOW - 1_800_000, NOW - 1_800_000 + 1])
+  assert.deepEqual(chooseRange(readView('#/usage?range=7d'), 'custom', NOW), { range: 'custom', from: '2026-12-15', to: '2026-12-21' })
+})
+
+test('a view survives its link, and only differences from the default are written', () => {
+  assert.equal(viewHash(readView('#/usage')), '#/usage')
+  const view = { ...readView('#/usage'), range: 'custom', from: '2026-12-01', to: '2026-12-02', metric: 'tokens', split: 'source', group: 'key', group2: 'model', sort: 'cost', desc: false, filters: { model: 'a&b=c 中' } }
+  assert.deepEqual(readView(viewHash(view)), view)
+  // Dates left over from a custom range do not leak into other links.
+  assert.equal(viewHash({ ...view, range: '7d' }).includes('2026-12'), false)
+  const invalid = readView('#/usage?range=1y&metric=toString&group=nope&group2=route&split=x&bucket=minute')
+  assert.equal(viewHash(invalid), '#/usage')
+})
+
+test('drilling fills in the row, picks a free grouping and drops a split that became constant', () => {
+  const view = { ...readView('#/usage?group=key&group2=model&split=model'), filters: { route: 'r' } }
+  assert.deepEqual(drillInto(view, { group: 'k', group2: 'm' }), { filters: { route: 'r', key: 'k', model: 'm' }, group: 'provider', group2: '', split: '' })
+})
+
+test('request links carry the response window, historical names and all dimensions', () => {
+  const filters = {
+    key: 'Playground', provider: '__none__', model: 'm&1', source: 'api', cost_type: 'paid', outcome: 'running',
+    delivery: 'native_stream', effort: 'high', endpoint: '/v1/responses', failure_kind: 'none',
+  }
+  const view = { ...readView('#/usage?group=route&group2=stream_outcome'), filters }
+  const range = { from: '2026-12-20T17:00:00.001+08:00', to: '2026-12-20T10:30:12.678Z' }
+  const href = requestsHref(view, range, { group: 'retired name', group2: 'complete' })
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(href.split('?')[1])), {
+    ...range, end_exclusive: 'true', distinct_names: 'true', key_name: 'Playground', provider_name: '__none__', route_alias: 'retired name',
+    model: 'm&1', source: 'api', cost_type: 'paid', outcome: 'running', delivery: 'native_stream', effort: 'high',
+    endpoint: '/v1/responses', failure_kind: 'none', stream_outcome: 'complete',
+  })
+})
+
+test('changes need a comparable previous value', () => {
+  assert.deepEqual([[1, null], [1, 0], [null, 1]].map(pair => relativeChange(...pair)), [null, null, null])
+  assert.deepEqual([0.00049, 0.012, -0.5, 20].map(change => describeChange(change).text), ['持平', '↑ 1.2%', '↓ 50%', '↑ >999%'])
+})
+
+const point = values => ({ requests: 0, cost_nano: null, success_rate: null, ...values })
+const series = (...groups) => ({ split: '', buckets: groups[0].points.map((_, index) => ({ start: new Date(NOW + index * day).toISOString() })), groups })
+
+test('axis steps are round and cover the peak', () => {
+  assert.deepEqual(axisTicks(0), [0, 1])
+  for (const peak of [0.0042, 1, 7, 99, 101, 1_234_567]) {
+    const ticks = axisTicks(peak)
+    assert.ok(ticks.at(-1) >= peak && ticks.length >= 3 && ticks.length <= 6, `${peak}: ${ticks}`)
+  }
+})
+
+test('stacked bars add up and a line restarts after a missing bucket', () => {
+  const input = { bucket: 'day', split: '', width: 800 }
+  const stacked = chartLayout({ ...input, metric: 'requests', series: series({ value: 'a', points: [point({ requests: 1 })] }, { value: 'b', points: [point({ requests: 3 })] }) })
+  assert.deepEqual(stacked.totals, [4])
+  const [lower, upper] = stacked.bars
+  assert.ok(Math.abs(upper.y + upper.height - lower.y) < 1e-6)
+  const rate = chartLayout({ ...input, metric: 'success_rate', series: series({ value: 'a', points: [0.9, 0.8, null, 0.7].map(success_rate => point({ success_rate })) }) })
+  assert.equal(rate.lines[0].path.replace(/[^A-Z]/g, ''), 'MLM')
+  assert.equal(rate.lines[0].dots.length, 3)
+  assert.equal(chartLayout({ ...input, metric: 'cost', series: series({ value: 'a', points: [point({})] }) }).empty, true)
+})
+
+test('sorting keeps missing values last by default and equal rows in server order', () => {
+  const rows = [{ group: 'none', cost_nano: null }, { group: 'a', cost_nano: 1 }, { group: 'none2', cost_nano: null }, { group: 'b', cost_nano: 2 }]
+  const order = hash => sortRows(rows, readView(hash), usageColumns('cost', 'route')).map(row => row.group)
+  assert.deepEqual(order('#/usage'), ['b', 'a', 'none', 'none2'])
+  assert.deepEqual(order('#/usage?sort=cost&desc=0'), ['none', 'none2', 'a', 'b'])
+})
+
+test('only ambiguous legacy filters keep the old aggregate for ordinary and tilde-prefixed names', () => {
+  for (const name of ['route', 'provider']) {
+    const old = readView('#/usage?f.' + name + '=__none__')
+    assert.equal(old.legacyNames, true)
+    assert.equal(usageQuery(old, NOW).has('distinct_names'), false)
+    assert.deepEqual(readView(viewHash(old)), old)
+    const current = readView(viewHash(old) + '&distinct_names=true')
+    assert.equal(current.legacyNames, false)
+    assert.equal(usageQuery(current, NOW).get('distinct_names'), 'true')
+    assert.deepEqual(readView(viewHash(current)), current)
+  }
+})
+
+test('reserved route names survive sharing, filtering and CSV without changing model names', () => {
+  const old = readView('#/usage?f.route=~__none__&f.provider=~~__none__&f.model=~__none__')
+  assert.deepEqual(old.filters, { route: '~~__none__', provider: '~~~__none__', model: '~__none__' })
+  assert.deepEqual(readView(viewHash(old)), old)
+  const link = requestsHref(old, { from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' }, { group: '~__none__' })
+  const params = new URLSearchParams(link.split('?')[1])
+  assert.equal(params.get('distinct_names'), 'true')
+  assert.equal(params.get('route_alias'), '~__none__')
+  assert.equal(params.get('provider_name'), '~~~__none__')
+  assert.equal(params.get('model'), '~__none__')
+  const rows = [{ group: '__none__', group2: '~__none__' }, { group: '~__none__', group2: '~~__none__' }]
+  const csv = usageCSV({ group: 'route', group2: 'provider' }, rows).split('\r\n')
+  assert.ok(csv[1].startsWith('无 Route,__none__,'))
+  assert.ok(csv[2].startsWith('__none__,~__none__,'))
+})
+
+test('CSV exports formula-like names as text without changing the underlying groups or numeric columns', () => {
+  const names = ["'=sample", "''=sample", '=sample', '+sample', '-sample', '@sample', ' =label', '\tname', '＝name']
+  for (const name of names) {
+    const row = { group: name, group2: name, requests: 12, cost_nano: 42_000_000 }
+    const csv = usageCSV({ group: 'model', group2: 'key' }, [row]).split('\r\n')[1]
+    assert.ok(csv.startsWith(`'${name},'${name},12,`), JSON.stringify(name))
+    assert.ok(csv.includes(',0.042,'))
+    assert.equal(row.group, name)
+  }
+})
+
+test('the CSV escapes names and keeps unknown amounts blank', () => {
+  const row = { group: 'a,"b"\nc', group2: 'api', requests: 1, cost_nano: 4_200_000, savings_nano: null, success_rate: null }
+  const [header, ...rest] = usageCSV({ group: 'model', group2: 'source' }, [row]).split('\r\n')
+  assert.ok(header.startsWith('\ufeff模型,来源,请求,'))
+  assert.ok(rest.join('\r\n').startsWith('"a,""b""\nc",公共 API,1,'))
+  assert.match(rest[0], /,0\.0042,,,/)
+})
+
+test('cost composition is absent without priced requests', () => {
+  assert.equal(costComposition(null), null)
+  assert.equal(costComposition({ requests: 1, input_cost_nano: 0, cached_input_cost_nano: 0, cache_write_cost_nano: 0, output_cost_nano: 0, uncached_input_tokens: 5, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 0 }), null)
+})

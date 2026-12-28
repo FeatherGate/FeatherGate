@@ -1,0 +1,24 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+# Exact byte preservation for the frontend source, whose files differ in line endings, and Go embed.
+frontend/** -text !eol whitespace=cr-at-eol
+web/dist/** -text !eol whitespace=cr-at-eol
+go.sum -text !eol whitespace=cr-at-eol
+*.go -text !eol whitespace=cr-at-eol
+go.mod -text !eol whitespace=cr-at-eol
+# The Vite HTML generator preserves two carriage returns on an injected line.
+web/dist/index.html -text !eol whitespace=-blank-at-eol
+
+# Local collaboration, historical experiments and live deployment rehearsal.
+# Keep these in the development repository, out of source archives.
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/docs/memory-results.md export-ignore
+/docs/memory-fairness.md export-ignore
+/docs/performance-results.md export-ignore
+/tools/deployment_acceptance export-ignore

@@ -1,0 +1,248 @@
+<script setup lang="ts">
+import { requestsText as t } from '../i18n/messages/requests.ts'
+import { businessTimeZone, displayTimeZone } from '../i18n/time.ts'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { api, ApiError } from '../api.ts'
+import { useLatestRead } from '../useLatestRead.ts'
+import PageHeader from '../components/PageHeader.vue'
+import TableWrap from '../components/TableWrap.vue'
+import { normalizeRequestRecord } from '../diagnostics.ts'
+import { emptyFilters, filtersFromHash, preserveDraftTimes, requestHash, requestQuery, type FilterName, type FilterOptions } from '../features/requests/filters.ts'
+import RequestDetail from '../features/requests/RequestDetail.vue'
+import RequestFilters from '../features/requests/RequestFilters.vue'
+import RequestRow from '../features/requests/RequestRow.vue'
+import { errorMessage, formatNumber, unwrapItems } from '../format.ts'
+import { normalizeModelGroups, normalizeProviders, normalizeRoutes } from '../normalize.ts'
+import type { RequestRecord } from '../types.ts'
+
+const zone = computed(() => displayTimeZone.value === businessTimeZone
+  ? t('shanghaiZone', { zone: displayTimeZone.value })
+  : displayTimeZone.value)
+
+const pageSize = 30
+const pollInterval = 5000
+const noOptions: FilterOptions = { keys: [], groups: [], routes: [], providers: [] }
+
+const records = ref<RequestRecord[]>([])
+const total = ref<number | null>(null)
+const page = ref(1)
+const loading = ref(false)
+const validationError = shallowRef<unknown>()
+const readError = shallowRef<unknown>()
+const error = computed(() => [validationError.value, readError.value].filter(Boolean).map(errorMessage).join(' · '))
+const options = ref(noOptions)
+const detail = ref<RequestRecord | null>(null)
+const filters = reactive(filtersFromHash(window.location.hash))
+const applied = ref({ ...emptyFilters })
+watch(displayTimeZone, (_, oldZone) => preserveDraftTimes(filters, oldZone), { flush: 'sync' })
+const pageCount = computed(() => Math.max(1, Math.ceil((total.value ?? 0) / pageSize)))
+let poll: number | undefined
+let shownQuery = ''
+const read = useLatestRead()
+const optionsRead = useLatestRead()
+let polling = false
+let pollState: 'ready' | 'retry' | 'stopped' = 'stopped'
+
+const isRecord = (item: unknown): item is Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item)
+
+function clearResults() {
+  readError.value = undefined
+  pollState = 'stopped'
+  records.value = []
+  detail.value = null
+  total.value = null
+}
+
+function cancelRead() {
+  read.cancel()
+  loading.value = false
+  polling = false
+}
+
+function schedulePoll() {
+  window.clearTimeout(poll)
+  if (!document.hidden && pollState !== 'stopped') poll = window.setTimeout(pollNow, pollInterval)
+}
+
+function pollNow() {
+  if (!document.hidden && !loading.value && pollState !== 'stopped') void refresh(true)
+}
+
+function visibilityChanged() {
+  window.clearTimeout(poll)
+  if (document.hidden) {
+    if (polling) cancelRead()
+  } else pollNow()
+}
+
+// A manual read supersedes even a hung poll. Only the latest answer may arm
+// another timer, and only for the query already displayed, never the draft.
+async function refresh(automatic = false) {
+  window.clearTimeout(poll)
+  const signal = read.start()
+  polling = automatic
+  loading.value = true
+  if (!automatic) readError.value = undefined
+  try {
+    const payload = await api<{ items: unknown[]; total?: number }>(`/requests?${shownQuery}`, { signal })
+    if (signal.aborted) return
+    records.value = unwrapItems<unknown>(payload).filter(isRecord).map(normalizeRequestRecord)
+    readError.value = undefined
+    // Keep the dialog mounted. If the row left this page, retain its last
+    // snapshot rather than following a different request at the same index.
+    const selected = detail.value
+    if (selected?.id) detail.value = records.value.find(row => row.id === selected.id) ?? selected
+    total.value = typeof payload.total === 'number' ? payload.total : records.value.length
+    pollState = records.value.some(({ state }) => state === 'running') ? 'ready' : 'stopped'
+  } catch (reason) {
+    if (signal.aborted) return
+    readError.value = reason
+    // Retry transient errors once for a previously running row. Persistent
+    // errors, rejected filters and empty views wait for an explicit refresh.
+    const transient = reason instanceof TypeError || (reason instanceof ApiError && reason.status >= 500)
+    pollState = transient && pollState === 'ready' ? 'retry' : 'stopped'
+  } finally {
+    if (!signal.aborted) {
+      loading.value = false
+      polling = false
+      schedulePoll()
+    }
+  }
+}
+
+function load(next = applied.value, writeHash = false, targetPage = page.value) {
+  let params: URLSearchParams
+  try {
+    params = requestQuery(next, targetPage, pageSize)
+    // Refresh submits the draft too. A changed filter must start on the first page.
+    if (writeHash && targetPage > 1 && params.toString() !== shownQuery) {
+      targetPage = 1
+      params.set('offset', '0')
+    }
+    if (writeHash) window.history.replaceState(window.history.state, '', requestHash(params))
+  } catch (reason) {
+    validationError.value = reason
+    if (!writeHash) {
+      // A broken incoming link must not retain a previous view.
+      cancelRead()
+      window.clearTimeout(poll)
+      clearResults()
+      applied.value = { ...emptyFilters }
+      page.value = 1
+      shownQuery = ''
+    } else if (loading.value && total.value !== null && !polling) {
+      // Drop a pending manual refresh of the old view, but keep that
+      // view's running rows up to date and preserve the validation message.
+      cancelRead()
+      schedulePoll()
+    }
+    return
+  }
+  const query = params.toString()
+  if (query !== shownQuery) {
+    clearResults()
+    shownQuery = query
+  }
+  validationError.value = undefined
+  page.value = targetPage
+  applied.value = { ...next, from: params.get('from') ?? '', to: params.get('to') ?? '', distinct_names: params.get('distinct_names') ?? '' }
+  void refresh()
+}
+
+async function loadOptions() {
+  const signal = optionsRead.start()
+  try {
+    const [keys, groups, routes, providers] = await Promise.all(['/keys', '/model-groups', '/routes', '/providers'].map((path) => api<unknown>(path, { signal })))
+    if (signal.aborted) return
+    options.value = {
+      keys: unwrapItems<unknown>(keys).filter(isRecord).map((item) => ({ id: Number(item.id ?? 0), name: String(item.name ?? '') })),
+      groups: normalizeModelGroups(groups).map(({ id, name }) => ({ id, name })),
+      routes: normalizeRoutes(routes).map(({ id, route_alias }) => ({ id, name: route_alias })),
+      providers: normalizeProviders(providers).map(({ id, name }) => ({ id, name })),
+    }
+  } catch { optionsRead.cancel() }
+}
+
+function showPage(next: number) {
+  load(applied.value, false, next)
+}
+
+function applyFilters() {
+  load(filters, true, 1)
+}
+
+function removeFilter(name: FilterName) {
+  // Removing one applied condition must not submit unrelated drafts.
+  filters[name] = ''
+  if (name === 'from' || name === 'to') filters[name === 'from' ? 'fromInvalidZone' : 'toInvalidZone'] = ''
+  if (name === 'to') filters.end_exclusive = ''
+  if (!filters.route_alias && !filters.provider_name) filters.distinct_names = ''
+  load({ ...applied.value, [name]: '', ...(name === 'to' ? { end_exclusive: '' } : {}) }, true, 1)
+}
+
+function resetFilters() {
+  Object.assign(filters, emptyFilters)
+  applyFilters()
+}
+
+function followHash() {
+  if (!/^#\/?requests(?:\?|$)/.test(window.location.hash)) return
+  Object.assign(filters, filtersFromHash(window.location.hash))
+  load(filters, false, 1)
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', followHash)
+  document.addEventListener('visibilitychange', visibilityChanged)
+  load(filters)
+  void loadOptions()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', followHash)
+  document.removeEventListener('visibilitychange', visibilityChanged)
+  window.clearTimeout(poll)
+})
+</script>
+
+<template>
+  <div>
+    <PageHeader eyebrow="Records" :title="t('title')" :description="t('description', { zone })">
+      <template #actions><button class="button button--secondary" type="button" @click="load(filters, true)">{{ t('refresh') }}</button></template>
+    </PageHeader>
+
+    <RequestFilters :filters="filters" :applied="applied" :options="options" @apply="applyFilters" @reset="resetFilters" @remove="removeFilter" />
+
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <section class="panel gw-pages-requests">
+      <TableWrap>
+        <table>
+          <thead>
+            <tr><th class="gw-col-time">{{ t('time') }}</th><th>{{ t('keyModel') }}</th><th>{{ t('route') }}</th><th>{{ t('result') }}</th><th class="gw-num">{{ t('timing') }}</th><th class="gw-num">{{ t('tokens') }}</th><th class="gw-num">Fallback</th><th>{{ t('reasoning') }}</th><th class="align-right">{{ t('details') }}</th></tr>
+          </thead>
+          <tbody>
+            <RequestRow v-for="record in records" :key="record.id" :request="record" @open="detail = record" />
+            <tr v-if="!loading && !records.length && !error"><td colspan="9" class="empty-cell">{{ t('empty') }}</td></tr>
+            <tr v-if="loading"><td colspan="9" class="empty-cell">{{ t('loading') }}</td></tr>
+          </tbody>
+        </table>
+      </TableWrap>
+      <p class="muted request-note">{{ t('cacheNote') }}</p>
+      <footer class="pagination">
+        <span v-if="total == null">{{ t('page', { page }) }}</span>
+        <span v-else-if="page > pageCount">{{ t('pageTotal', { total: formatNumber(total), page }) }}</span>
+        <span v-else>{{ t('pages', { total: formatNumber(total), page, count: formatNumber(pageCount) }) }}</span>
+        <div>
+          <button class="button button--small button--quiet" type="button" :disabled="page <= 1" @click="showPage(page - 1)">{{ t('previous') }}</button>
+          <button class="button button--small button--quiet" type="button" :disabled="page >= pageCount" @click="showPage(page + 1)">{{ t('next') }}</button>
+        </div>
+      </footer>
+    </section>
+
+    <RequestDetail v-if="detail" :request="detail" :snapshot="!records.includes(detail)" @close="detail = null" />
+  </div>
+</template>
+
+<style scoped>
+.request-note { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; }
+.pagination { flex-wrap: wrap; gap: 8px; }
+</style>
