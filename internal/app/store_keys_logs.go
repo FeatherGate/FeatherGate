@@ -579,7 +579,9 @@ func (s *Store) FinishRequest(ctx context.Context, r RequestRecord) error {
 	defer s.logWriter.release()
 	exec := s.db.ExecContext
 	var tx *sql.Tx
-	if r.Telemetry != nil {
+	evidence := failedProbeRoutes(r)
+	checkGap := (!r.Success || r.FallbackCount > 0) && len(r.Attempts) > 0
+	if r.Telemetry != nil || len(evidence) > 0 || checkGap {
 		var err error
 		tx, err = s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -593,8 +595,20 @@ func (s *Store) FinishRequest(ctx context.Context, r RequestRecord) error {
 		return err
 	}
 	if tx != nil {
-		if err := r.Telemetry.save(ctx, tx, r.ID); err != nil {
+		if r.Telemetry != nil {
+			if err := r.Telemetry.save(ctx, tx, r.ID); err != nil {
+				return err
+			}
+		}
+		if err := writeProbeEvidence(ctx, tx, r, evidence); err != nil {
 			return err
+		}
+		// Only the binary that processed this completion's evidence may
+		// clear its rollback marker. An earlier marker must survive.
+		if checkGap {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM health_probe_gap WHERE request_id=?`, r.ID); err != nil {
+				return err
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return err

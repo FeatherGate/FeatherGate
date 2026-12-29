@@ -41,6 +41,23 @@ async function usagePage({ hash = '#/usage', usage = request => ({ body: usageRe
 test('the default view requests 30 Shanghai days by route and shows totals with period changes', () => usagePage({}, async ({ page, sent, hash, cells, names }) => {
   assert.deepEqual(sent()[0].query, DEFAULT_QUERY)
   assert.equal(await hash(), '#/usage')
+  const toggle = page.getByRole('button', { name: '筛选条件', exact: true })
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await toggle.click()
+  assert.equal(await page.locator('#usage-filter-fields select:visible').count(), 12)
+  await toggle.click()
+  const help = page.getByRole('button', { name: '了解缓存节省', exact: true })
+  const bounds = await help.evaluate(node => {
+    const card = node.parentElement.querySelector('.gw-usage-kpi').getBoundingClientRect()
+    const trigger = node.getBoundingClientRect()
+    return trigger.top >= card.top && trigger.bottom <= card.bottom && trigger.right <= card.right
+  })
+  assert.equal(bounds, true)
+  await help.click()
+  assert.match(await page.getByRole('tooltip').innerText(), /当前|现价/)
+  await page.keyboard.press('Escape')
+  assert.equal(await hash(), '#/usage')
+  assert.equal(sent().length, 1)
   const kpis = await page.locator('.gw-usage-kpi').evaluateAll(cards => cards.map(card => [...card.children].map(part => part.textContent)))
   assert.deepEqual(kpis, [
     ['费用', '$4.25↑ 25%', '按量计费 120 次 · 10 次未计价'],
@@ -317,6 +334,7 @@ for (const [dimension, label, value] of [['delivery', '响应方式', 'native_st
 
 test('a failed filter change never offers links or exports for mismatched results', () =>
   usagePage({ usage: ({ query }) => query.effort ? { status: 503 } : { body: usageResponse(query) } }, async ({ page, query, select }) => {
+    await page.getByRole('button', { name: '筛选条件', exact: true }).click()
     await query(() => select('推理强度').selectOption('high'))
     assert.equal(await page.getByRole('alert').count(), 1)
     assert.equal(await page.locator('.gw-usage-table tbody a').count(), 0)
@@ -339,7 +357,7 @@ test('a truncated table names and exports the returned 500 rows only', () => usa
     rows: Array.from({ length: 500 }, (_, i) => ({ ...metrics({ requests: 1 }), group: 'fixture-' + (i + 1) })),
   }) }),
 }, async ({ page }) => {
-  assert.equal(await page.locator('.gw-usage-table header p').textContent(), '500 行（仅显示前 500 行） · 点击名称只看这一项，环比对比上一个等长周期')
+  assert.equal(await page.locator('.gw-usage-table header p').textContent(), '500 行（仅显示前 500 行）')
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 CSV（仅前 500 行）' }).click()])
   const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n')
   assert.equal(lines.length, 501)

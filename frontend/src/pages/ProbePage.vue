@@ -4,6 +4,10 @@ import { probeAccountNotesText } from '../i18n/messages/probeAccountNotes.ts'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { language } from '../i18n/core.ts'
 import { api, jsonBody } from '../api.ts'
+import { useKeyDestination } from '../useKeyDestination.ts'
+import NavIcon from '../components/NavIcon.vue'
+import FormField from '../components/FormField.vue'
+import SettingHelp from '../components/SettingHelp.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import PageErrors from '../components/PageErrors.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -96,6 +100,7 @@ const balanceFieldDefinitions = [
 ] as const
 
 const form = reactive({ base_url: '', api_key: '', model: '', protocol: 'auto' as Protocol | 'auto' })
+const keyWarning = useKeyDestination(form)
 const urlPreset = ref<UpstreamPresetID>('custom')
 const result = ref<ProbeResult | null>(null)
 const loading = ref(false)
@@ -333,15 +338,40 @@ onBeforeUnmount(() => {
 
     <div class="tool-grid">
       <section class="panel tool-form-panel">
-        <div class="privacy-note"><strong>{{ t('temporary') }}</strong><span>{{ t('credentialsNote') }}</span></div>
-        <form class="form-stack" autocomplete="off" @submit.prevent="probe">
-          <div class="form-grid">
-            <label>{{ t('preset') }}<select v-model="urlPreset" @change="applyURLPreset"><option value="custom">{{ t('custom') }}</option><option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option></select></label>
-            <label>{{ t('protocol') }}<select v-model="form.protocol"><option value="auto">{{ t('auto') }}</option><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></label>
-          </div>
-          <label>Base URL<input v-model.trim="form.base_url" required type="url" name="probe_upstream_base_url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'" /></label>
-          <label>API Key<input v-model="form.api_key" required type="password" name="probe_temporary_api_key" autocomplete="new-password" spellcheck="false" data-form-type="other" :placeholder="t('keyPlaceholder')" /></label>
-          <label>{{ t('model') }}<input v-model.trim="form.model" name="probe_model_name" autocomplete="off" spellcheck="false" :placeholder="t('modelPlaceholder')" /><small>{{ t('modelHint') }}</small></label>
+        <form class="form-stack editor-form" autocomplete="off" @submit.prevent="probe">
+          <fieldset class="form-stack">
+            <legend>{{ t('connection') }}</legend>
+            <div class="form-grid">
+              <FormField :label="t('preset')" :help="t('presetHelp')" v-slot="control">
+                <select v-bind="control" v-model="urlPreset" @change="applyURLPreset">
+                  <option value="custom">{{ t('custom') }}</option>
+                  <option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
+                </select>
+              </FormField>
+              <FormField :label="t('protocol')" :help="t('protocolHelp')" v-slot="control">
+                <select v-bind="control" v-model="form.protocol">
+                  <option value="auto">{{ t('auto') }}</option>
+                  <option value="openai">OpenAI-compatible</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+              </FormField>
+            </div>
+            <FormField label="Base URL" :help="t('urlHelp')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.base_url" required type="url" name="probe_upstream_base_url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'" />
+            </FormField>
+            <FormField label="API Key" :help="t('keyHelp')" v-slot="control">
+              <input v-bind="control" v-model="form.api_key" required type="password" name="probe_temporary_api_key" autocomplete="new-password" spellcheck="false" data-form-type="other" :placeholder="t('keyPlaceholder')" />
+            </FormField>
+            <p v-if="keyWarning" class="inline-warning" role="status">{{ keyWarning }}</p>
+            <p class="privacy-note">{{ t('credentialsNote') }}</p>
+          </fieldset>
+          <fieldset class="form-stack">
+            <legend>{{ t('catalog') }}</legend>
+            <FormField :label="t('model')" :help="t('modelHint')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.model" name="probe_model_name" autocomplete="off" spellcheck="false" :placeholder="t('modelPlaceholder')" />
+            </FormField>
+          </fieldset>
           <div class="probe-actions">
             <button class="button button--primary button--block" type="submit" :disabled="loading">{{ loading ? t('loading') : t('start') }}</button>
             <button v-if="loading" class="button button--danger button--block" type="button" @click="stopProbe">{{ t('stop') }}</button>
@@ -352,26 +382,23 @@ onBeforeUnmount(() => {
       </section>
 
       <section ref="panel" class="panel probe-result">
-        <div v-if="!result" class="empty-panel"><span class="empty-mark">API</span><strong>{{ t('waiting') }}</strong><p>{{ t('waitingHint') }}</p></div>
+        <div v-if="!result" class="empty-panel"><span class="empty-mark"><NavIcon name="probe" /></span><strong>{{ t('waiting') }}</strong><p>{{ t('waitingHint') }}</p></div>
         <template v-else>
           <header class="panel-header"><div><p class="eyebrow">Probe result</p><h2>{{ result.success ? t('success') : t('failure') }}</h2></div><StatusPill :value="result.success ? 'success' : 'failed'" /></header>
-          <p class="muted">{{ t('resultHint') }}</p>
-          <dl class="detail-grid"><div><dt>{{ t('protocol') }}</dt><dd>{{ result.detected_protocol ?? t('unknownProtocol') }}</dd></div><div><dt>HTTP status</dt><dd>{{ result.http_status ?? '—' }}</dd></div><div><dt>{{ t('models') }}</dt><dd>{{ result.models?.length ?? 0 }}</dd></div></dl>
-          <p v-if="result.error" class="inline-warning">{{ result.error }}</p>
+          <dl class="detail-grid"><div><dt>{{ t('protocol') }}</dt><dd>{{ result.detected_protocol ?? t('unknownProtocol') }}</dd></div><div><dt>{{ t('httpStatus') }}</dt><dd>{{ result.http_status ?? '—' }}</dd></div><div><dt>{{ t('models') }}</dt><dd>{{ result.models?.length ?? 0 }}</dd></div></dl>
+          <p v-if="result.error" class="inline-warning" role="alert">{{ result.error }}</p>
           <p v-if="result.requested_model && result.requested_model_found" class="success-text">{{ t('found') }} <code>{{ result.requested_model }}</code>{{ t('period') }}</p>
-          <p v-else-if="result.requested_model" class="inline-warning">{{ t('missing') }} <code>{{ result.requested_model }}</code>{{ t('missingHint') }}</p>
-          <div v-if="result.models?.length" class="model-chip-list"><code v-for="model in result.models" :key="model">{{ model }}</code></div>
-          <div v-if="result.model_details?.length" class="probe-model-details">
-            <p class="eyebrow">Model details</p>
-            <details v-for="model in result.model_details" :key="model.id" class="debug-block">
-              <summary><code>{{ model.id }}</code><span>{{ metadataNote(model.metadata) }}</span></summary>
-              <pre>{{ prettyJSON(model.metadata ?? model) }}</pre>
-            </details>
+          <p v-else-if="result.requested_model" class="inline-warning">{{ t(result.success ? 'missing' : 'unverified') }} <code>{{ result.requested_model }}</code>{{ t(canSaveProvider ? 'missingHint' : 'period') }}</p>
+          <p v-if="!canSaveProvider" class="inline-warning">{{ t('manualSteps') }}</p>
+          <div v-else class="probe-next">
+            <p>{{ t('resultHint') }}</p>
+            <button class="button button--primary" type="button" @click="openSave">{{ result.success ? t('saveAs') : t('saveManual') }}</button>
           </div>
+          <div v-if="result.models?.length" class="model-chip-list"><code v-for="model in result.models" :key="model">{{ model }}</code></div>
           <section v-if="result.account" class="probe-account">
             <div class="probe-account-header">
               <div><p class="eyebrow">Account / Balance</p><strong>{{ result.account.supported ? (result.account.success ? t('account') : t('accountFailure')) : t('noEndpoint') }}</strong></div>
-              <div class="probe-account-status"><StatusPill :value="result.account.success ? 'success' : 'failed'" /><span>HTTP {{ result.account.http_status ?? '—' }}</span></div>
+              <div v-if="result.account.supported" class="probe-account-status"><StatusPill :value="result.account.success ? 'success' : 'failed'" /><span>HTTP {{ result.account.http_status ?? '—' }}</span></div>
             </div>
             <p v-if="result.account.note" class="muted">{{ accountNote(result.account) }}</p>
             <p v-if="result.account.error" class="inline-warning">{{ result.account.error }}</p>
@@ -386,19 +413,68 @@ onBeforeUnmount(() => {
             <details v-if="result.account.data !== undefined" class="debug-block"><summary>{{ t('rawAccount') }}</summary><pre>{{ prettyJSON(result.account.data) }}</pre></details>
             <details v-if="result.account.debug" class="debug-block"><summary>{{ t('balanceDebug') }}</summary><pre>{{ prettyJSON(result.account.debug) }}</pre></details>
           </section>
+          <div v-if="result.model_details?.length" class="probe-model-details">
+            <div class="probe-model-title">
+              <h3>{{ t('details') }}</h3>
+              <SettingHelp :label="t('details')" :text="t('detailsHelp')" />
+            </div>
+            <details v-for="model in result.model_details" :key="model.id" class="debug-block">
+              <summary><code>{{ model.id }}</code><span>{{ metadataNote(model.metadata) }}</span></summary>
+              <pre>{{ prettyJSON(model.metadata ?? model) }}</pre>
+            </details>
+          </div>
           <details v-if="result.debug" class="debug-block"><summary>{{ t('debug') }}</summary><pre>{{ JSON.stringify(result.debug, null, 2) }}</pre></details>
-          <button v-if="canSaveProvider" class="button button--primary" type="button" @click="openSave">{{ result.success ? t('saveAs') : t('saveManual') }}</button>
         </template>
       </section>
     </div>
 
     <ModalDialog v-if="editing" :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="t('saveAs')" @close="close">
-      <form id="probe-save-form" class="form-stack" @submit.prevent="saveProvider">
-        <p class="muted">{{ t('saveHint') }}</p>
-        <label>{{ t('providerName') }}<input v-model.trim="providerName" required /></label>
-        <label>{{ t('note') }}<textarea v-model="providerNote" rows="3" /></label>
+      <form id="probe-save-form" class="form-stack editor-form" @submit.prevent="saveProvider">
+        <p class="inline-warning">{{ t('saveRisk') }}</p>
+        <fieldset class="form-stack">
+          <legend>{{ t('providerDetails') }}</legend>
+          <FormField :label="t('providerName')" :help="t('nameHelp')" v-slot="control">
+            <input v-bind="control" v-model.trim="providerName" required />
+          </FormField>
+          <FormField :label="t('note')" :help="t('noteHelp')" v-slot="control">
+            <textarea v-bind="control" v-model="providerNote" rows="2" />
+          </FormField>
+        </fieldset>
+        <fieldset class="form-stack">
+          <legend>{{ t('saveSummary') }}</legend>
+          <dl class="probe-summary">
+            <div><dt>{{ t('protocol') }}</dt><dd>{{ result?.detected_protocol ?? form.protocol }}</dd></div>
+            <div v-if="form.model"><dt>{{ t('manualModel') }}</dt><dd><code>{{ form.model }}</code></dd></div>
+          </dl>
+          <p v-if="!result?.success" class="inline-warning">{{ t('unverifiedConnection') }}</p>
+          <p v-else-if="result?.requested_model && result.requested_model_found === false" class="inline-warning">{{ t('unlistedModel') }}</p>
+          <p>{{ t('saveHint') }}</p>
+        </fieldset>
       </form>
       <template #footer><button class="button button--quiet" type="button" @click="close">{{ t('cancel') }}</button><button class="button button--primary" form="probe-save-form" :disabled="editing.saving">{{ editing.saving ? t('saving') : t('save') }}</button></template>
     </ModalDialog>
   </div>
 </template>
+
+<style scoped>
+.tool-form-panel .privacy-note, #probe-save-form p, .probe-next p { margin: 0; }
+.probe-result, .probe-summary, .tool-form-panel { min-width: 0; overflow-wrap: anywhere; }
+.probe-result .panel-header, .probe-account-header { flex-wrap: wrap; gap: 8px; }
+.probe-next, .probe-model-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.probe-next { gap: 12px; margin-block: 16px; }
+.probe-next p { flex: 1 1 220px; font-size: 13px; }
+.probe-model-title h3 { margin: 0; font-size: 15px; }
+.probe-model-details, .probe-account { grid-template-columns: minmax(0, 1fr); }
+.probe-model-details .debug-block summary { flex-wrap: wrap; gap: 6px; }
+.probe-model-details .debug-block summary span { font-size: 12px; }
+.balance-metric-grid > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; }
+.balance-metric-grid dd { grid-column: 1 / -1; grid-row: 2; }
+.balance-metric-grid small { position: static; grid-column: 2; grid-row: 1; max-width: 7ch; }
+.probe-summary { display: grid; gap: 8px; margin: 0; }
+.probe-summary > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+.probe-summary dt { color: var(--ink-soft); }
+.probe-summary dd { margin: 0; font-weight: 600; }
+@media (max-width: 620px) {
+  .probe-next .button { width: 100%; }
+}
+</style>

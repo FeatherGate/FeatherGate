@@ -5,12 +5,13 @@ import { computed, onActivated, onMounted, ref, shallowRef } from 'vue'
 import { api } from '../api.ts'
 import { useLatestRead } from '../useLatestRead.ts'
 import PageHeader from '../components/PageHeader.vue'
+import SettingHelp from '../components/SettingHelp.vue'
 import TableWrap from '../components/TableWrap.vue'
 import AttentionPanel from '../features/dashboard/AttentionPanel.vue'
 import RequestOutcome from '../components/RequestOutcome.vue'
 import { normalizeRequestRecord } from '../diagnostics.ts'
 import type { DashboardData, RequestRecord } from '../types.ts'
-import { errorMessage, formatDate, formatDuration, formatNumber, formatRatio } from '../format.ts'
+import { errorMessage, formatCompact, formatDate, formatDuration, formatNumber, formatRatio } from '../format.ts'
 
 const description = computed(() => displayTimeZone.value === businessTimeZone
   ? t('description')
@@ -34,17 +35,36 @@ function completionDetails(d: DashboardData) {
 }
 
 const metrics = computed(() => {
-  if (!data.value) return []
+  const d = data.value
+  if (!d) return []
   return [
-    { label: 'Input tokens', value: formatNumber(data.value.today_input_tokens), note: t('todayTotal') },
-    { label: 'Output tokens', value: formatNumber(data.value.today_output_tokens), note: t('todayTotal') },
+    { label: t('input'), value: formatNumber(d.today_input_tokens), help: t('inputHelp') },
+    { label: t('output'), value: formatNumber(d.today_output_tokens), help: t('outputHelp') },
     {
       label: t('todayCost'),
-      value: data.value.today_cost ? `$${data.value.today_cost}` : data.value.today_finished ? t('unknown') : '—',
-      note: data.value.unknown_cost_requests ? t('unknownCosts', { n: formatNumber(data.value.unknown_cost_requests) }) : data.value.today_finished ? t('priced') : t('noFinished'),
+      value: d.today_cost ? `$${d.today_cost}` : d.today_finished ? t('unknown') : '—',
+      help: t('costHelp'),
+      note: d.unknown_cost_requests ? t('unknownCosts', { n: formatNumber(d.unknown_cost_requests) }) : '',
     },
   ]
 })
+
+const resources = computed(() => {
+  const d = data.value
+  if (!d) return []
+  return [
+    { label: t('providers'), count: d.provider_count, help: t('providersHelp') },
+    { label: t('routes'), count: d.enabled_route_count, help: t('routesHelp') },
+    { label: t('groups'), count: d.model_group_count, help: t('groupsHelp') },
+    { label: t('keys'), count: d.downstream_key_count, help: t('keysHelp') },
+  ]
+})
+
+const selectedDate = ref('')
+const selectedDay = computed(() => data.value?.request_days.find(day => day.label === selectedDate.value))
+function daySummary(day: DashboardData['request_days'][number]) {
+  return t('day', { day: day.label, count: formatNumber(day.requests), input: formatNumber(day.input_tokens), output: formatNumber(day.output_tokens) })
+}
 
 const maxRequests = computed(() => Math.max(0, ...(data.value?.request_days.map((item) => item.requests) ?? [])))
 const maxRoute = computed(() => Math.max(1, ...(data.value?.route_usage.map((item) => item.value) ?? [1])))
@@ -115,7 +135,10 @@ onActivated(() => {
   <div>
     <PageHeader eyebrow="Overview" :title="t('title')" :description="description">
       <template #actions>
-        <a v-if="data" class="text-button" href="#/requests?outcome=running" :title="t('runningHint')">{{ t('running') }}{{ data.running == null ? '' : ` ${formatNumber(data.running)}` }}</a>
+        <div v-if="data" class="dashboard-heading">
+          <a class="text-button" href="#/requests?outcome=running">{{ t('running') }}{{ data.running == null ? '' : ` ${formatNumber(data.running)}` }}</a>
+          <SettingHelp :label="t('running')" :text="t('runningHint')" />
+        </div>
         <button class="button button--secondary" type="button" @click="load">{{ t('refresh') }}</button>
       </template>
     </PageHeader>
@@ -125,29 +148,34 @@ onActivated(() => {
 
     <template v-if="data">
       <section class="metric-grid">
-        <article class="metric-card" :title="completionDetails(data)">
-          <p>{{ t('today', { n: formatNumber(data.today_running) }) }}</p>
+        <article class="metric-card">
+          <p class="dashboard-heading">{{ t('today', { n: formatNumber(data.today_running) }) }}<SettingHelp :label="t('todayLabel')" :text="completionDetails(data)" /></p>
           <strong>{{ formatNumber(data.today_requests) }}</strong>
           <span v-if="!data.today_finished">{{ t('noCompletions') }}</span>
           <span v-else :class="{ 'gw-pages-warning': data.today_success_rate != null && data.today_success_rate < 0.9 }">{{ t('completion', { rate: formatRatio(data.today_success_rate) }) }}<template v-if="data.today_incomplete != null"> · {{ t('incomplete', { n: formatNumber(data.today_incomplete) }) }}</template></span>
         </article>
         <article v-for="metric in metrics" :key="metric.label" class="metric-card">
-          <p>{{ metric.label }}</p><strong>{{ metric.value }}</strong><span>{{ metric.note }}</span>
+          <p class="dashboard-heading">{{ metric.label }}<SettingHelp :label="metric.label" :text="metric.help" /></p>
+          <strong>{{ metric.value }}</strong>
+          <span v-if="metric.note">{{ metric.note }}</span>
         </article>
       </section>
 
       <AttentionPanel :dashboard="data" />
 
       <section class="compact-stats panel">
-        <div><span>Providers</span><strong>{{ formatNumber(data.provider_count) }}</strong></div>
-        <div><span>{{ t('routes') }}</span><strong>{{ formatNumber(data.enabled_route_count) }}</strong></div>
-        <div><span>Model Groups</span><strong>{{ formatNumber(data.model_group_count) }}</strong></div>
-        <div><span>{{ t('keys') }}</span><strong>{{ formatNumber(data.downstream_key_count) }}</strong></div>
+        <div v-for="item in resources" :key="item.label">
+          <span class="dashboard-heading">{{ item.label }}<SettingHelp :label="item.label" :text="item.help" /></span>
+          <strong>{{ formatNumber(item.count) }}</strong>
+        </div>
       </section>
 
       <section class="dashboard-grid dashboard-grid--three">
         <article class="panel chart-card">
-          <header><div><p class="eyebrow">Model groups</p><h2 :title="t('groupHint')">{{ t('groupShare') }}</h2></div></header>
+          <header>
+            <div class="dashboard-heading"><h2>{{ t('groupShare') }}</h2><SettingHelp :label="t('groupShare')" :text="t('groupHint')" /></div>
+          </header>
+          <p v-if="data.group_share.length && !groupTotal" class="inline-warning">{{ t('missingTotal') }}</p>
           <div v-if="data.group_share.length" class="rank-list group-share-list">
             <div v-for="item in data.group_share.slice(0, 7)" :key="item.label">
               <span>{{ item.label }}</span><strong>{{ formatRatio(groupTotal ? item.value / groupTotal : null) }}</strong>
@@ -158,19 +186,29 @@ onActivated(() => {
         </article>
 
         <article class="panel chart-card">
-          <header><div><p class="eyebrow">7 days</p><h2>{{ t('traffic') }}</h2></div><span class="legend"><i /> {{ t('requests') }}</span></header>
-          <div v-if="maxRequests" class="bar-chart" :aria-label="t('chart')">
-            <div v-for="day in data.request_days" :key="day.label" class="bar-chart__item" :title="t('day', { day: day.label, count: formatNumber(day.requests), input: formatNumber(day.input_tokens), output: formatNumber(day.output_tokens) })">
-              <span class="bar-chart__value">{{ formatNumber(day.requests) }}</span>
-              <div class="bar-chart__track"><i v-if="day.requests" :style="{ height: `${(day.requests / maxRequests) * 100}%` }" /></div>
-              <small>{{ day.label.slice(5) }}</small>
+          <header>
+            <div class="dashboard-heading"><h2>{{ t('traffic') }}</h2><SettingHelp :label="t('traffic')" :text="t('trafficHelp')" /></div>
+            <span class="legend"><i /> {{ t('requests') }}</span>
+          </header>
+          <template v-if="maxRequests">
+            <div class="bar-chart" role="group" :aria-label="t('chart')">
+              <button v-for="day in data.request_days" :key="day.label" class="bar-chart__item" type="button"
+                :title="daySummary(day)" :aria-label="daySummary(day)" :aria-pressed="day.label === selectedDate"
+                @click="selectedDate = selectedDate === day.label ? '' : day.label">
+                <span class="bar-chart__value">{{ formatCompact(day.requests) }}</span>
+                <span class="bar-chart__track"><i v-if="day.requests" :style="{ height: `${(day.requests / maxRequests) * 100}%` }" /></span>
+                <small>{{ day.label.slice(5) }}</small>
+              </button>
             </div>
-          </div>
+            <p v-if="selectedDay" class="day-summary" role="status">{{ daySummary(selectedDay) }}</p>
+          </template>
           <p v-else class="empty-text">{{ t('noTraffic') }}</p>
         </article>
 
         <article class="panel chart-card">
-          <header><div><p class="eyebrow">Routes</p><h2>{{ t('routeUsage') }}</h2></div></header>
+          <header>
+            <div class="dashboard-heading"><h2>{{ t('routeUsage') }}</h2><SettingHelp :label="t('routeUsage')" :text="t('routeHint')" /></div>
+          </header>
           <div v-if="data.route_usage.length" class="rank-list">
             <div v-for="(item, index) in data.route_usage.slice(0, 6)" :key="index">
               <span>{{ item.label }}</span><strong>{{ formatNumber(item.value) }}</strong>
@@ -182,7 +220,10 @@ onActivated(() => {
       </section>
 
       <section class="panel">
-        <header class="panel-header"><div><p class="eyebrow">Live records</p><h2>{{ t('recent') }}</h2></div><a class="text-button" href="#/requests">{{ t('all') }}</a></header>
+        <header class="panel-header">
+          <div class="dashboard-heading"><h2>{{ t('recent') }}</h2><SettingHelp :label="t('recent')" :text="t('recentHelp')" /></div>
+          <a class="text-button" href="#/requests">{{ t('all') }}</a>
+        </header>
         <TableWrap>
           <table>
             <thead><tr><th>{{ t('time') }}</th><th>{{ t('key') }}</th><th>{{ t('model') }}</th><th>{{ t('route') }}</th><th>{{ t('outcome') }}</th><th>{{ t('duration') }}</th></tr></thead>
@@ -200,3 +241,32 @@ onActivated(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.dashboard-heading { display: flex; align-items: center; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.dashboard-heading :deep(.setting-help) { margin-block: -5px; }
+.metric-card strong { overflow-wrap: anywhere; }
+.compact-stats > div { min-width: 0; flex-wrap: wrap; gap: 6px; }
+.compact-stats strong { overflow-wrap: anywhere; }
+.chart-card > header, .panel-header { flex-wrap: wrap; }
+.bar-chart__item { border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 5px; }
+.bar-chart__item:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.bar-chart__item[aria-pressed=true] { background: var(--accent-soft); }
+.bar-chart__item[aria-pressed=true] > span { color: var(--accent-dark); }
+.day-summary { margin: 0 16px 16px; padding: 8px 12px; font-size: 13px; color: var(--accent-dark); background: var(--accent-soft); border-radius: 8px; }
+@media (max-width: 1040px) {
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compact-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compact-stats > div { padding: 12px; }
+  .compact-stats > div:nth-child(2) { border-right: 0; }
+  .compact-stats > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 540px) {
+  .compact-stats > div { flex-direction: column; align-items: flex-start; }
+  .bar-chart { gap: 5px; padding-inline: 10px; }
+  .bar-chart__value { font-size: 10px; }
+}
+@media (max-width: 370px) {
+  .metric-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

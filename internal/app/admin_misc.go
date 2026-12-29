@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -127,21 +128,29 @@ type settingsDocument struct {
 	AllowPrivateUpstreams bool           `json:"allow_private_upstreams"`
 }
 
-type settingsPatch struct {
-	MemoryLimit           memorySetting `json:"memory_limit_mib"`
-	Revision              editRevision  `json:"revision"`
-	Timeouts              settingValues `json:"timeouts"`
-	Retention             settingValues `json:"retention"`
-	AllowPrivateUpstreams *bool         `json:"allow_private_upstreams"`
+// The local probe policy can authorize billable requests. Keep it outside
+// settingsDocument, which is also the portable import/export format.
+type gatewaySettings struct {
+	settingsDocument
+	HealthProbes healthProbeSettings `json:"health_probes"`
 }
 
-func writeSettings(w http.ResponseWriter, d settingsDocument, status admission.Snapshot, err error) {
+type settingsPatch struct {
+	HealthProbes          healthProbePatch `json:"health_probes"`
+	MemoryLimit           memorySetting    `json:"memory_limit_mib"`
+	Revision              editRevision     `json:"revision"`
+	Timeouts              settingValues    `json:"timeouts"`
+	Retention             settingValues    `json:"retention"`
+	AllowPrivateUpstreams *bool            `json:"allow_private_upstreams"`
+}
+
+func writeSettings(w http.ResponseWriter, d gatewaySettings, status admission.Snapshot, err error) {
 	if err != nil {
 		writeAPIError(w, err)
 		return
 	}
 	writeJSON(w, 200, struct {
-		settingsDocument
+		gatewaySettings
 		Revision string             `json:"revision"`
 		Memory   admission.Snapshot `json:"memory"`
 	}{d, configToken(d), status})
@@ -149,7 +158,7 @@ func writeSettings(w http.ResponseWriter, d settingsDocument, status admission.S
 
 func (s *Server) adminSettingsGet(w http.ResponseWriter, r *http.Request) {
 	s.store.settingsMu.Lock()
-	d, err := readSettingsDocument(r.Context(), s.store.db, s.gateway.allowPrivate())
+	d, err := readGatewaySettings(r.Context(), s.store.db, s.gateway.allowPrivate())
 	status := s.memory.Snapshot()
 	s.store.settingsMu.Unlock()
 	writeSettings(w, d, status, err)
@@ -157,7 +166,7 @@ func (s *Server) adminSettingsGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	var patch settingsPatch
-	if !decodeJSON(w, r, &patch, 1<<20) {
+	if !decodeSettingsPatch(w, r, &patch) {
 		return
 	}
 	s.store.settingsMu.Lock()
@@ -168,6 +177,27 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	status := s.memory.Snapshot()
 	s.store.settingsMu.Unlock()
 	writeSettings(w, d, status, err)
+}
+
+// A change can authorize paid probes. Reject a second document or trailing
+// garbage instead of accepting only the first part of a malformed request.
+func decodeSettingsPatch(w http.ResponseWriter, r *http.Request, patch *settingsPatch) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(patch)
+	if err == nil {
+		err = dec.Decode(new(json.RawMessage))
+		if err == io.EOF && r.ContentLength <= 1<<20 {
+			return true
+		}
+	}
+	var tooLarge *http.MaxBytesError
+	if r.ContentLength > 1<<20 || errors.As(err, &tooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body is too large (limit 1 MiB)"})
+	} else {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+	}
+	return false
 }
 
 type configProvider struct {

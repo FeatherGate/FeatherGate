@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { usageText as t } from '../../i18n/messages/usage.ts'
 import { computed } from 'vue'
+import SettingHelp from '../../components/SettingHelp.vue'
 import TableWrap from '../../components/TableWrap.vue'
 import { formatNumber } from '../../format.ts'
 import { dimensionOptions, dimensions, NONE, routePrice, valueLabel } from './labels.ts'
@@ -51,12 +52,12 @@ function exportCSV() {
   <section class="panel gw-usage-table">
     <header class="panel-header">
       <div>
-        <h2>{{ t('detail') }}</h2>
-        <p>{{ t('rows', { n: formatNumber(rows.length), limit: data.rows_truncated ? t('truncated') : '' }) }}</p>
+        <h2>{{ t('detail') }} <SettingHelp :label="t('detail')" :text="t('detailHelp')" /></h2>
+        <p :class="{ truncated: data.rows_truncated }">{{ t('rows', { n: formatNumber(rows.length), limit: data.rows_truncated ? t('truncated') : '' }) }}</p>
       </div>
       <div class="gw-usage-controls">
-        <UsageSelect :label="t('group')" :value="view.group" :options="dimensionOptions()" @change="setGroup" />
-        <UsageSelect :label="t('secondary')" :value="view.group2" :options="[['', t('noSecondary')], ...dimensionOptions([view.group])]" @change="emit('change', { group2: $event as Dimension | '' })" />
+        <UsageSelect :label="t('group')" :help="t('groupHelp')" :value="view.group" :options="dimensionOptions()" @change="setGroup" />
+        <UsageSelect :label="t('secondary')" :help="t('secondaryHelp')" :value="view.group2" :options="[['', t('noSecondary')], ...dimensionOptions([view.group])]" @change="emit('change', { group2: $event as Dimension | '' })" />
         <button type="button" class="button button--small button--secondary" :disabled="!rows.length" @click="exportCSV">{{ data.rows_truncated ? t('exportTruncated') : t('export') }}</button>
       </div>
     </header>
@@ -75,7 +76,7 @@ function exportCSV() {
           <tr v-for="row in rows" :key="`${row.group}\u0000${row.group2 ?? ''}`">
             <td v-for="name in names(row)" :key="name.dimension" class="gw-req-cell gw-usage-name">
               <button type="button" class="gw-usage-drill" :title="t('only')" @click="emit('change', drillInto(view, row))">
-                <div class="gw-req-line" :title="name.label"><strong>{{ name.label }}</strong></div>
+                <span class="gw-req-line" :title="name.label"><strong>{{ name.label }}</strong></span>
                 <small v-if="name.note" class="table-subline gw-req-line" :title="name.note">{{ name.note }}</small>
               </button>
             </td>
@@ -93,3 +94,13 @@ function exportCSV() {
     </TableWrap>
   </section>
 </template>
+
+<style scoped>
+.gw-usage-table h2 { display: flex; align-items: center; gap: 2px; }
+.gw-usage-table h2 :deep(.setting-help) { margin-block: -4px; }
+.gw-usage-table .panel-header p.truncated { color: var(--amber); font-weight: 600; }
+.gw-usage-drill > span { display: block; }
+@media (max-width: 480px) {
+  .gw-usage-controls > button { max-width: 100%; white-space: normal; }
+}
+</style>

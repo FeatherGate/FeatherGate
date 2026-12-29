@@ -10,11 +10,11 @@ after(() => browser?.close())
 
 const FIRST_PAGE = { limit: '30', offset: '0' }
 
-async function requestsPage({ hash = '#/requests', rows = [requestRow()], total = rows.length, requests: reply, ...options }, body) {
+async function requestsPage({ hash = '#/requests', rows = [requestRow()], total = rows.length, requests: reply, routes = {}, ...options }, body) {
   await withConsole(browser, {
     hash, now: NOW, ...options, routes: {
       'GET /requests': reply ?? (() => ({ body: { items: rows, total } })),
-      'GET /keys': list(key()), 'GET /model-groups': list(group()), 'GET /routes': list(route()), 'GET /providers': list(provider()),
+      'GET /keys': list(key()), 'GET /model-groups': list(group()), 'GET /routes': list(route()), 'GET /providers': list(provider()), ...routes,
     },
   }, async ({ page, requests, settled }) => {
     const table = page.locator('.gw-pages-requests')
@@ -94,8 +94,33 @@ test('rows show the share of input tokens read from the cache, and a dash when i
     '1,200 / 300缓存命中 66.7%思考 120', '1,000 / 10缓存命中 0.0%', '10 / ?缓存命中 —估算', '0 / 1缓存命中 —', '音频 12.3 秒缓存命中 —按时长计费', '—缓存命中 —',
     '10 / 2缓存命中 —估算', '10 / 2缓存命中 —', '10 / 2缓存命中 —',
   ])
-  assert.match(await page.locator('.gw-pages-requests').textContent(), /缓存命中率 = 缓存命中 tokens ÷ 输入 tokens/)
+  const cacheHelp = page.getByRole('button', { name: '了解Tokens 入 / 出' })
+  await cacheHelp.hover()
+  assert.match(await page.getByRole('tooltip').innerText(), /缓存命中率 = 缓存命中 tokens ÷ 输入 tokens/)
+  await page.keyboard.press('Escape')
 }))
+
+test('one malformed options list cannot hide the other choices or clear a draft', async () => {
+  let missing = true
+  await requestsPage({
+    hash: '#/requests?provider_id=31',
+    routes: { 'GET /providers': () => missing ? { body: 'offline' } : list(provider())() },
+  }, async ({ page, requests, settled }) => {
+    const panel = page.locator('.gw-pages-filters')
+    const providerField = labelled(panel, 'Provider')
+    const model = labelled(panel, '模型')
+    await panel.getByRole('button', { name: '重新读取选项' }).waitFor()
+    assert.equal(await providerField.locator('option:checked').textContent(), 'ID 31')
+    assert.equal(await labelled(panel, '下游 Key').locator('option').count(), 2)
+    await model.fill('my draft')
+    missing = false
+    await panel.getByRole('button', { name: '重新读取选项' }).click()
+    await settled()
+    assert.equal(await providerField.locator('option:checked').textContent(), 'provider-one')
+    assert.equal(await model.inputValue(), 'my draft')
+    assert.equal(requests.filter(req => req.path === '/requests').length, 1)
+  })
+})
 
 test('every filter reaches the API, survives paging and clears together', () => requestsPage({ total: 65 }, async ({ page, query, requests }) => {
   assert.deepEqual(requests.find(request => request.path === '/requests').query, FIRST_PAGE)
@@ -111,7 +136,7 @@ test('every filter reaches the API, survives paging and clears together', () => 
   await field('实际 Route').selectOption({ label: 'route-alpha' })
   await field('Provider').selectOption({ label: 'provider-one' })
   await field('结果').selectOption({ label: '未完整结束（含下游断开）' })
-  await field('Fallback').selectOption({ label: '发生' })
+  await field('重试').selectOption({ label: '发生' })
   await field('HTTP 状态').fill('429')
   await field('模型').fill('general-chat')
   const filters = {
@@ -294,9 +319,18 @@ test('the detail dialog explains the outcome, reasoning path and every attempt',
   assert.deepEqual(await pairs('.request-reasoning dl > div'), {
     下游请求: 'low', 'Key 强制': '是：max（模型设置）', 发送上游: 'high', 转换: 'max → high（Route 未声明 max，取最近档位）',
   })
+  const tip = page.getByRole('tooltip')
+  await dialog.locator('.request-reasoning .setting-help').hover()
+  assert.match(await tip.innerText(), /不代表上游内部执行强度/)
+  await page.keyboard.press('Escape')
+  const evidence = dialog.locator('.attempt-reasoning').first()
+  await evidence.locator('summary').click()
+  await evidence.locator('.setting-help').hover()
+  assert.match(await tip.innerText(), /不代表上游内部执行强度/)
+  await page.keyboard.press('Escape')
   const facts = await pairs('.request-detail > dl > div')
   assert.equal(facts['响应方式'], '原生流式')
-  assert.equal(facts['Usage'], '1200 / 300')
+  assert.equal(facts['Token 入 / 出'], '1200 / 300')
   assert.equal(facts['费用'], '$0.00420000')
   const stream = await pairs('.request-result-section dl > div')
   assert.deepEqual([stream['首次有效进展'], stream['流式空闲阈值'], stream['收到响应头'], stream['收到协议结束标记']], ['420 ms', '300000 ms', '180 ms', '是'])
@@ -308,7 +342,11 @@ test('the detail dialog explains the outcome, reasoning path and every attempt',
   assert.deepEqual(await attempts.locator('.attempt-heading').allTextContents(), ['route-beta尝试失败', 'route-alpha尝试完成最终请求记录'])
   assert.deepEqual(await attempts.locator('.reasoning-trace').allTextContents(), ['思考强度：请求 max · 发送上游 max', '思考强度：请求 max · 发送上游 high · max → high（Route 未声明 max，取最近档位）'])
   assert.equal(await attempts.first().locator('.provider-error-detail p').textContent(), 'quota exceeded')
-  assert.match(await dialog.locator('.debug-block pre').last().textContent(), /synthetic answer/)
+  assert.equal(await dialog.locator('.request-prompt pre, .request-response pre').count(), 0)
+  await dialog.locator('.request-prompt > summary').click()
+  assert.equal(await dialog.locator('.request-prompt pre').textContent(), reasoned.prompt)
+  await dialog.locator('.request-response > summary').click()
+  assert.match(await dialog.locator('.request-response pre').textContent(), /synthetic answer/)
   assert.equal(requests.length, count) // built from the listed row
   await page.keyboard.press('Escape')
   assert.equal(await dialog.count(), 0)
@@ -490,7 +528,9 @@ test('a dash is a valid route name, and a blank answer is kept as it was', () =>
   rows: [requestRow({ route: '', provider: '', success: false, response: '\n\n  ', attempts: [attempt(), attempt({ ordinal: 2, route_alias: '—', provider_name: 'provider-two' })] })],
 }, async ({ rows, open }) => {
   assert.equal((await rows())[0][2], '最后尝试 —provider-two')
-  assert.equal(await (await open()).locator('pre').last().textContent(), '\n\n  ')
+  const dialog = await open()
+  await dialog.locator('.request-response summary').click()
+  assert.equal(await dialog.locator('.request-response pre').textContent(), '\n\n  ')
 }))
 
 test('leaving the page stops re-reading a running request', () => requestsPage({
@@ -623,7 +663,7 @@ test('polls update an open detail by ID, keeping expansions and edits through ro
     const description = dialog.locator('.request-result-section > .diagnostic-note')
     assert.equal(await outcome.textContent(), '进行中')
     assert.match(await description.textContent(), /仍在处理/)
-    const answer = dialog.locator('.debug-block').filter({ hasText: 'Response' })
+    const answer = dialog.locator('.debug-block.request-response')
     await answer.locator('summary').click()
     assert.equal(await answer.evaluate(element => element.open), true)
     for (let i = 0; i < 2; i++) {

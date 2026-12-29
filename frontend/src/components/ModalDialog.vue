@@ -49,7 +49,7 @@ function keepFocus(event: KeyboardEvent) {
 
 function onKeydown(event: KeyboardEvent) {
   if (open.at(-1) !== own) return
-  if (event.key === 'Escape') dismiss()
+  if (event.key === 'Escape' && !event.defaultPrevented) dismiss()
   if (event.key === 'Tab') keepFocus(event)
 }
 

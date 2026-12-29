@@ -4,6 +4,8 @@ import { keyText as t } from '../i18n/messages/keys.ts'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, jsonBody } from '../api.ts'
 import { revisionHeaders } from '../revisionHeaders.ts'
+import FormField from '../components/FormField.vue'
+import SettingHelp from '../components/SettingHelp.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import PageErrors from '../components/PageErrors.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -212,7 +214,7 @@ onMounted(() => load())
         <tbody>
           <tr v-for="key in keys" :key="key.id">
             <td><strong>{{ key.name }}</strong><small class="table-subline mono">{{ key.masked_key || `${key.display_prefix || 'sk-gw-'}…${key.last4 || ''}` }}</small></td><td><StatusPill :value="key.enabled" /></td>
-            <td>{{ key.permission_mode === 'all' ? 'All Models' : t('modelCount', { count: key.allowed_models?.length ?? 0 }) }}<small class="table-subline">{{ t('thinkingSummary', { summary: reasoningPolicySummary(key.reasoning_policy) }) }}</small></td>
+            <td>{{ key.permission_mode === 'all' ? t('allModels') : t('modelCount', { count: key.allowed_models?.length ?? 0 }) }}<small class="table-subline">{{ t('thinkingSummary', { summary: reasoningPolicySummary(key.reasoning_policy) }) }}</small></td>
             <td><span>RPM {{ key.rpm_limit ?? t('unlimited') }}</span><small class="table-subline">{{ t('daily', { limit: key.daily_limit ?? t('unlimited') }) }}</small></td>
             <td :class="{ muted: !key.save_content }">{{ !key.save_content ? t('noLogging') : key.content_retention_days == null ? t('foreverSaved') : t(key.content_retention_days === 1 ? 'retainedDay' : 'retainedDays', { days: key.content_retention_days }) }}</td>
             <td>{{ formatDate(key.last_used_at) }}</td>
@@ -224,46 +226,132 @@ onMounted(() => load())
     </section>
 
     <ModalDialog v-if="editing" wide :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="editing.record ? t('editTitle', { name: editing.record.name }) : t('createTitle')" @close="close">
-      <form id="key-form" class="form-stack" @submit.prevent="save">
-        <div class="form-grid"><label>{{ t('name') }}<input v-model.trim="form.name" required :placeholder="t('nameHint')" /></label><label class="toggle-row toggle-row--compact"><input v-model="form.enabled" type="checkbox" /><span><strong>{{ t('enabled') }}</strong><small>{{ t('enabledHint') }}</small></span></label></div>
-        <p v-if="modelsUnknown" class="inline-warning">{{ t(loading ? 'loadingModels' : 'unreadModels') }}<button v-if="!loading" class="text-button" type="button" @click="load()">{{ t('reload') }}</button></p>
-        <fieldset><legend>{{ t('permissions') }}</legend><div class="segmented"><label><input v-model="form.permission_mode" type="radio" value="all" />All Models</label><label><input v-model="form.permission_mode" type="radio" value="selected" />Selected Models</label></div><div v-if="form.permission_mode === 'selected'" class="selection-list selection-list--models"><label v-for="model in models" :key="`${model.kind}:${model.id}`"><input v-model="form.allowed_models" type="checkbox" :value="model.id" /><span><strong>{{ model.id }}</strong><small>{{ model.kind === 'group' ? 'Model Group' : 'Public Route' }}</small></span></label><label v-for="id in unlistedPermissions" :key="`unlisted:${id}`"><input v-model="form.allowed_models" type="checkbox" :value="id" /><span><strong>{{ id }}</strong><small>{{ !modelsUnknown ? t('hiddenPermission') : t('existingPermission') }}</small></span></label><p v-if="!models.length && !unlistedPermissions.length" class="empty-text">{{ t('noPublicModels') }}</p></div></fieldset>
-        <fieldset class="key-reasoning-policy">
-          <legend>{{ t('reasoning') }}</legend>
-          <p v-if="form.reasoning_policy.default.mode === 'follow'" class="diagnostic-note">{{ t('reasoningIntro') }}</p>
-          <div v-else class="key-reasoning-compatibility">
+      <form id="key-form" class="form-stack editor-form" @submit.prevent="save">
+        <fieldset class="form-stack">
+          <legend>{{ t('basic') }}</legend>
+          <div class="form-grid">
+            <FormField :label="t('name')" :help="t('nameHelp')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.name" required :placeholder="t('nameHint')" />
+            </FormField>
+            <FormField toggle :label="t('enabled')" :help="t('enabledHint')" v-slot="control">
+              <input v-bind="control" v-model="form.enabled" type="checkbox" />
+            </FormField>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-stack">
+          <legend>{{ t('permissions') }} <SettingHelp :label="t('permissions')" :text="t('permissionsHelp')" /></legend>
+          <p v-if="modelsUnknown" class="inline-warning">
+            {{ t(loading ? 'loadingModels' : 'unreadModels') }}
+            <button v-if="!loading" class="text-button" type="button" @click="load()">{{ t('reload') }}</button>
+          </p>
+          <div class="segmented">
+            <label><input v-model="form.permission_mode" type="radio" name="permission_mode" value="all" />{{ t('allModels') }}</label>
+            <label><input v-model="form.permission_mode" type="radio" name="permission_mode" value="selected" />{{ t('selectedModels') }}</label>
+          </div>
+          <template v-if="form.permission_mode === 'selected'">
+            <div class="selection-list selection-list--models">
+              <label v-for="model in models" :key="`${model.kind}:${model.id}`">
+                <input v-model="form.allowed_models" type="checkbox" :value="model.id" />
+                <span><strong>{{ model.id }}</strong><small>{{ t(model.kind === 'group' ? 'group' : 'route') }}</small></span>
+              </label>
+              <label v-for="id in unlistedPermissions" :key="`unlisted:${id}`">
+                <input v-model="form.allowed_models" type="checkbox" :value="id" />
+                <span><strong>{{ id }}</strong><small>{{ !modelsUnknown ? t('hiddenPermission') : t('existingPermission') }}</small></span>
+              </label>
+              <p v-if="modelsRead && !models.length && !unlistedPermissions.length" class="empty-text">{{ t('noPublicModels') }}</p>
+            </div>
+            <p v-if="!form.allowed_models.length" class="inline-warning">{{ t('noSelection') }}</p>
+          </template>
+          <p v-else-if="editing.record?.permission_mode === 'selected'" class="inline-warning">{{ t('expandedAccess') }}</p>
+        </fieldset>
+
+        <fieldset class="form-stack">
+          <legend>{{ t('requestLimits') }}</legend>
+          <div class="form-grid">
+            <FormField :label="t('rpm')" :help="t('rpmHelp')" v-slot="control">
+              <input v-bind="control" v-model="form.rpm_limit" type="number" min="1" :placeholder="t('blankUnlimited')" />
+            </FormField>
+            <FormField :label="t('dailyQuota')" :help="t('dailyHelp')" v-slot="control">
+              <input v-bind="control" v-model="form.daily_limit" type="number" min="1" :placeholder="t('blankUnlimited')" />
+            </FormField>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-stack">
+          <legend>{{ t('content') }}</legend>
+          <FormField toggle :label="t('saveContent')" :help="t('saveContentHint')" v-slot="control">
+            <input v-bind="control" v-model="form.save_content" type="checkbox" />
+          </FormField>
+          <template v-if="form.save_content">
+            <p class="inline-warning">{{ t('contentRisk') }}</p>
+            <div class="form-grid">
+              <FormField :label="t('retention')" :help="t('retentionHelp')" v-slot="control">
+                <select v-bind="control" v-model="form.retention_mode">
+                  <option value="1">{{ t('day') }}</option>
+                  <option v-for="days in ['3', '7', '30', '90']" :key="days" :value="days">{{ t('days', { days }) }}</option>
+                  <option value="custom">{{ t('custom') }}</option>
+                  <option value="forever">{{ t('forever') }}</option>
+                </select>
+              </FormField>
+              <FormField v-if="form.retention_mode === 'custom'" :label="t('customDays')" :help="t('customHelp')" v-slot="control">
+                <input v-bind="control" v-model="form.custom_retention_days" type="number" min="1" required />
+              </FormField>
+            </div>
+          </template>
+        </fieldset>
+
+        <fieldset class="form-stack key-reasoning-policy">
+          <legend>{{ t('reasoning') }} <SettingHelp :label="t('reasoning')" :text="t('reasoningIntro')" /></legend>
+          <div v-if="form.reasoning_policy.default.mode === 'force'" class="key-reasoning-compatibility">
             <p><strong>{{ t('forcedDefault', { effort: form.reasoning_policy.default.effort ?? t('unset') }) }}</strong> {{ t('keepDefault') }}</p>
             <button class="button button--small button--secondary" type="button" @click="restoreDefaultFollow">{{ t('restoreDefault') }}</button>
           </div>
-          <p class="diagnostic-note">{{ t('forceHint') }}</p>
-          <button class="button button--secondary" type="button" :disabled="!unconfiguredModels.length" @click="openAddModels">{{ t('addSettings') }}</button>
+          <div class="key-reasoning-actions">
+            <span v-if="form.reasoning_policy.default.mode === 'follow'">{{ t('defaultFollow') }}</span>
+            <button class="button button--secondary" type="button" :disabled="!unconfiguredModels.length" @click="openAddModels">{{ t('addSettings') }}</button>
+          </div>
           <div v-if="addingModels" class="key-reasoning-picker">
             <label>{{ t('searchAvailable') }}<input v-model="candidateSearch" type="search" :placeholder="t('searchPermitted')" @keydown.enter.prevent /></label>
             <div class="selection-list selection-list--models key-reasoning-candidates">
-              <label v-for="model in candidateModels" :key="model.id"><input v-model="selectedReasoningModels" type="checkbox" :value="model.id" /><span><strong class="mono">{{ model.id }}</strong><small>{{ model.kind === 'group' ? 'Model Group' : 'Public Route' }}</small></span></label>
+              <label v-for="model in candidateModels" :key="model.id"><input v-model="selectedReasoningModels" type="checkbox" :value="model.id" /><span><strong class="mono">{{ model.id }}</strong><small>{{ t(model.kind === 'group' ? 'group' : 'route') }}</small></span></label>
               <p v-if="!candidateModels.length" class="empty-text">{{ unconfiguredModels.length ? t('noMatch') : t('noCandidates') }}</p>
             </div>
             <div class="key-reasoning-picker-actions"><small>{{ t('addedHint') }}</small><button class="button button--small button--quiet" type="button" @click="addingModels = false">{{ t('cancel') }}</button><button class="button button--small button--primary" type="button" :disabled="!selectedCandidates.length" @click="addModelSettings">{{ t('addSelected', { count: selectedCandidates.length }) }}</button></div>
           </div>
-          <div class="key-reasoning-configured">
-            <h3>{{ t('configured', { count: policyModels.length }) }}</h3>
+          <div v-if="policyModels.length" class="key-reasoning-configured">
+            <h3>{{ t('configured', { count: policyModels.length }) }} <SettingHelp :label="t('effort')" :text="t('forceHint')" /></h3>
             <label>{{ t('searchConfigured') }}<input v-model="configuredSearch" type="search" :placeholder="t('searchName')" @keydown.enter.prevent /></label>
             <div class="key-reasoning-model-list">
               <div v-for="model in configuredModels" :key="model.id" class="key-reasoning-model" :class="{ 'key-reasoning-model--inactive': !model.applicable }">
-                <div class="key-reasoning-model-name"><strong class="mono">{{ model.id }}</strong><small :class="{ 'key-reasoning-inactive': !model.applicable }">{{ modelsUnknown ? t('catalogPending') : model.unavailableReason || (model.kind === 'group' ? 'Model Group' : 'Public Route') }}</small></div>
+                <div class="key-reasoning-model-name"><strong class="mono">{{ model.id }}</strong><small :class="{ 'key-reasoning-inactive': !model.applicable }">{{ modelsUnknown ? t('catalogPending') : model.unavailableReason || t(model.kind === 'group' ? 'group' : 'route') }}</small></div>
                 <label>{{ t('effort') }}<select :value="model.rule.mode === 'follow' ? 'follow' : model.rule.effort" :disabled="!model.applicable" required @change="setModelEffort(model.id, ($event.target as HTMLSelectElement).value)"><option v-if="model.rule.mode === 'force' && !forceableEfforts(models, model.id).includes(model.rule.effort!)" :value="model.rule.effort" disabled>{{ !modelsUnknown ? t('unavailableEffort', { effort: model.rule.effort }) : model.rule.effort }}</option><option value="follow">{{ t('follow') }}</option><option v-for="effort in forceableEfforts(models, model.id)" :key="effort" :value="effort">{{ effort === 'none' ? t('none') : effort }}</option></select></label>
                 <button class="text-button" type="button" @click="removeModelSetting(model.id)">{{ !model.applicable ? t('removeSetting') : form.reasoning_policy.default.mode === 'force' ? t('removeAndInherit') : model.rule.mode === 'follow' ? t('removeSetting') : t('restoreFollow') }}</button>
               </div>
-              <p v-if="!configuredModels.length" class="empty-text">{{ policyModels.length ? t('noConfiguredMatch') : t('noForced') }}</p>
+              <p v-if="!configuredModels.length" class="empty-text">{{ t('noConfiguredMatch') }}</p>
             </div>
             <p v-if="!modelsUnknown && policyModels.some(model => !model.applicable)" class="diagnostic-note">{{ t('inactiveHint') }}</p>
           </div>
         </fieldset>
-        <fieldset><legend>{{ t('requestLimits') }}</legend><div class="form-grid"><label>{{ t('rpm') }}<input v-model="form.rpm_limit" type="number" min="1" :placeholder="t('blankUnlimited')" /></label><label>{{ t('dailyQuota') }}<input v-model="form.daily_limit" type="number" min="1" :placeholder="t('blankUnlimited')" /></label></div></fieldset>
-        <fieldset><legend>{{ t('content') }}</legend><label class="toggle-row"><input v-model="form.save_content" type="checkbox" /><span><strong>{{ t('saveContent') }}</strong><small>{{ t('saveContentHint') }}</small></span></label><div v-if="form.save_content" class="form-grid"><label>{{ t('retention') }}<select v-model="form.retention_mode"><option value="1">{{ t('day') }}</option><option v-for="days in ['3', '7', '30', '90']" :key="days" :value="days">{{ t('days', { days }) }}</option><option value="custom">{{ t('custom') }}</option><option value="forever">{{ t('forever') }}</option></select></label><label v-if="form.retention_mode === 'custom'">{{ t('customDays') }}<input v-model="form.custom_retention_days" type="number" min="1" required /></label></div></fieldset>
       </form>
       <template #footer><button class="button button--quiet" type="button" @click="close">{{ t('cancel') }}</button><button class="button button--primary" form="key-form" :disabled="editing.saving">{{ editing.saving ? t('saving') : editing.record ? t('save') : t('generate') }}</button></template>
     </ModalDialog>
-
   </div>
 </template>
+
+<style scoped>
+.segmented { justify-self: start; }
+.segmented label { white-space: normal; text-align: center; }
+.segmented label:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
+.selection-list--models, .key-reasoning-configured { margin-top: 0; }
+.selection-list strong, .key-reasoning-model-name { overflow-wrap: anywhere; }
+.key-reasoning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.83rem;
+}
+.key-reasoning-configured h3 { display: flex; flex-wrap: wrap; align-items: center; }
+</style>

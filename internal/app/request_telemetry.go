@@ -23,6 +23,10 @@ CREATE INDEX IF NOT EXISTS idx_request_telemetry_endpoint ON request_telemetry(e
 `
 
 type requestTelemetry struct {
+	textProbeEligible bool // in-memory only, set for unambiguous plain Chat requests
+	// A reference to the original resolution, used only at failed request
+	// completion. It contains credentials and must never be serialized.
+	probeRoutes      []Route
 	endpoint         string
 	deliveryMode     string
 	streamOutcome    string

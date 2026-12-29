@@ -190,6 +190,10 @@ func (s *Server) publicCompletion(w http.ResponseWriter, r *http.Request, endpoi
 	record := RequestRecord{ID: requestID, KeyID: k.ID, KeyName: k.Name, ClientModel: req.Model, GroupID: groupID, StartedAt: started, PromptJSON: savedPrompt, SaveContent: k.SaveContent, TPSQuality: "unknown", Usage: Usage{Quality: "unknown"}}
 	if !imageAPI {
 		record.Telemetry = &requestTelemetry{endpoint: endpoint, deliveryMode: "nonstream"}
+		if endpoint == "/v1/chat/completions" && plainTextProbeEligible(req) {
+			record.Telemetry.textProbeEligible = true
+			record.Telemetry.probeRoutes = routes
+		}
 	}
 	record.Reasoning = reasoningAudit
 	if k.SaveContent && k.ContentRetentionDays != nil {

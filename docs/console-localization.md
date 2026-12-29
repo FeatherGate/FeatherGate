@@ -2,7 +2,7 @@
 
 ## 如何切换
 
-首次打开时使用简体中文和网关时间（`Asia/Shanghai`）。登录页点 **English** 可切换语言。登录后从顶栏地球按钮，或 **Settings → 显示偏好**（Display preferences）进入。可以选网关时间、浏览器本地时区、UTC，或浏览器支持的其他时区。列表里找不到时，可手动填入 `Asia/Kathmandu` 这样的 IANA 名称并检查示例时间。
+首次打开时使用简体中文和网关时间（`Asia/Shanghai`）。登录页点 **English** 可切换语言。登录后从顶栏地球按钮，或 **设置 → 显示偏好**（Display preferences）进入。可以选网关时间、浏览器本地时区、UTC，或浏览器支持的其他时区。列表里找不到时，可手动填入 `Asia/Kathmandu` 这样的 IANA 名称并检查示例时间。
 
 选择后立即生效，不需要提交网关设置。偏好按浏览器和站点保存在 `localStorage` 的 `gateway.console.language`、`gateway.console.timeZone` 两项中。同一浏览器配置下使用相同站点的账号共享这两项偏好。清除数据后恢复默认值。浏览器拒绝写入时，会提示选择仅在当前页面有效。无效的已保存偏好回退到默认值。修改偏好不会把表单、文件、密码或一次性 Key 写入浏览器存储。
 

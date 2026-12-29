@@ -53,7 +53,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div ref="root" class="gw-usage-chart" @mouseleave="hover = -1">
+  <div ref="root" class="gw-usage-chart" :class="{ 'signed-savings': chart.signed }" @mouseleave="hover = -1">
     <p v-if="chart.empty" class="gw-usage-chart-empty">{{ t('chartEmpty') }}</p>
     <svg :width="chart.width" :height="chart.height" :viewBox="`0 0 ${chart.width} ${chart.height}`" role="img" :aria-label="t('trend', { metric: metric.label })">
       <template v-for="tick in chart.ticks" :key="tick.value">
@@ -88,7 +88,7 @@ onBeforeUnmount(() => observer?.disconnect())
         @mouseenter="hover = index"
       />
     </svg>
-    <div v-if="tooltip" class="gw-usage-tooltip" :style="{ left: `${tooltip.left}px` }">
+    <div v-if="tooltip" class="gw-usage-tooltip" :style="{ left: chart.signed ? `clamp(0px, ${tooltip.left}px, 100% - 220px)` : `${tooltip.left}px` }">
       <strong>{{ tooltip.title }}</strong>
       <div v-for="entry in tooltip.entries" :key="entry.key" class="gw-usage-tooltip-row">
         <i :style="{ background: entry.color }" /><span>{{ entry.label }}</span><b>{{ entry.text }}</b>
@@ -108,3 +108,8 @@ onBeforeUnmount(() => observer?.disconnect())
     </div>
   </div>
 </template>
+
+<style scoped>
+.signed-savings .gw-usage-axis { stroke: var(--gw-ink-3); stroke-width: 1.5; }
+.signed-savings .gw-usage-tick { fill: var(--gw-ink-2); }
+</style>

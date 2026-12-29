@@ -156,11 +156,12 @@ export async function withConsole(browser, {
   }
 }
 
-// The control inside a <label> whose text starts with `name`. getByLabel cannot match these
-// exactly, because the label's text includes the options of a select.
+// Both wrapped and explicit labels are supported. Keep prefix matching for units
+// and optional text, but never treat a help button as an editable control.
 export function labelled(scope, name) {
   const pattern = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
-  return scope.locator('label').filter({ hasText: pattern }).locator('input, select, textarea')
+  const wrapped = scope.locator('label').filter({ hasText: pattern }).locator('input, select, textarea')
+  return wrapped.or(scope.locator('.form-field > :is(input, select, textarea)').and(scope.getByLabel(pattern)))
 }
 
 // Runs an action that must send exactly one matching request, and returns that request. A repeated

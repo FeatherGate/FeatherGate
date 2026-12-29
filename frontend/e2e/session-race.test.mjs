@@ -35,7 +35,7 @@ for (const [stage, response] of [
     }
     await withConsole(browser, { hash: '#/keys', now: NOW, timers: 'manual', routes }, async ({ page, requests, settled }) => {
       const signIn = async () => {
-        await page.getByLabel('管理员密码').fill('synthetic')
+        await page.getByLabel('管理员密码', { exact: true }).fill('synthetic')
         await sentBy(requests, 'POST /auth/login', () => page.getByRole('button', { name: '进入控制台' }).click())
         await page.getByRole('cell', { name: /alice/ }).waitFor()
       }
@@ -67,12 +67,12 @@ for (const [stage, response] of [
         await page.getByRole('button', { name: '我已安全保存' }).click()
         const logout = await sentBy(requests, 'POST /auth/logout', () => page.getByRole('button', { name: '退出' }).click())
         assert.equal(logout.headers['x-csrf-token'], 'synthetic-csrf')
-        await page.getByLabel('管理员密码').waitFor()
+        await page.getByLabel('管理员密码', { exact: true }).waitFor()
       } else {
         // A 401 from the current session must still discard an unacknowledged secret.
         expireAgain = true
         await page.clock.runFor(60_000)
-        await page.getByLabel('管理员密码').waitFor()
+        await page.getByLabel('管理员密码', { exact: true }).waitFor()
         expireAgain = false
         await signIn()
         assert.equal(await shown.count(), 0)

@@ -3,7 +3,7 @@
   <img src="assets/brand/feathergate.svg" alt="FeatherGate" width="360">
 </picture>
 
-[简体中文](README.md) · English　｜　[Quick start](#quick-start) · [Console](#console) · [Benchmarks](#benchmarks) · [Deployment and upgrades](docs/deploy.en.md)
+[简体中文](README.md) · English　｜　[Download v0.1.0](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) · [Quick start](#quick-start) · [Console](#console) · [Benchmarks](#benchmarks) · [Deployment and upgrades](docs/deploy.en.md)
 
 **FeatherGate is a lightweight, self-hosted AI gateway.** Give your apps one endpoint and manage providers, routes and keys on your own server.
 
@@ -12,6 +12,7 @@ Point a client at a model group named `general-chat`. Start with a single provid
 - **Run one binary.** The Go server includes a bilingual web console and stores data in SQLite. The gateway briefly queues new work when memory is tight.
 - **Use one Chat API.** Send OpenAI Chat Completions requests to OpenAI-compatible, Anthropic and Gemini providers, with streaming and tool calls.
 - **See why a request switched routes.** Chat can retry eligible failures before output begins. Inspect each attempt, time to first output, the error and the route that finished the request.
+- **Find a failing route.** Open the affected route or provider directly from the dashboard. Acknowledge an alert to hide it until the problem recurs. Automatic checks have a shared budget. Billable text checks are off by default.
 - **Control usage per application.** Set model access, requests per minute and daily request limits per key. Jump from a cost or token breakdown to the underlying requests.
 
 ## Quick start

@@ -50,7 +50,7 @@ const navGroups = computed<Array<{ label: string; items: Array<{ key: PageKey; l
       { key: 'usage', label: t('usage') },
     ],
   },
-  { label: t('system'), items: [{ key: 'settings', label: 'Settings' }] },
+  { label: t('system'), items: [{ key: 'settings', label: t('settings') }] },
 ])
 
 const displayOpen = ref(false)

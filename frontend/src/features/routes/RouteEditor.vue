@@ -4,8 +4,9 @@ import { computed, reactive, ref } from 'vue'
 import { textConversationSource } from '../../capabilities.ts'
 import ModalDialog from '../../components/ModalDialog.vue'
 import { useDirty } from '../../dirty.ts'
-import type { MetadataSource, Route } from '../../types.ts'
+import type { Route } from '../../types.ts'
 import { editedState, metadataForm, routeForm, updatePayload, type Changes, type InheritedField } from './routeForm.ts'
+import RouteBasics from './RouteBasics.vue'
 import RouteMetadataFields from './RouteMetadataFields.vue'
 import RoutePriceFields from './RoutePriceFields.vue'
 import RouteTimeoutFields from './RouteTimeoutFields.vue'
@@ -19,17 +20,34 @@ const payload = () => updatePayload(form, props.route, changes.value)
 const { dirty } = useDirty(() => editedState(form, payload), ['supported_reasoning_efforts'])
 
 const notes = computed(() => {
-  const limitSources: Record<MetadataSource, string> = { manual: t('manual'), upstream: t('catalog'), documentation: t('documentation'), unknown: t('unknown') }
   const sources = props.route.metadata_sources
-  const source = (name: 'streaming' | 'tools' | 'reasoning' | 'input_image' | 'input_audio' | 'output_image') => t('source', { source: sources?.[name] ?? 'unknown' })
-  const limit = (name: 'context_window' | 'max_output') => t('source', { source: limitSources[sources?.[name] ?? 'unknown'] ?? sources?.[name] })
+  const names: Record<string, string> = {
+    manual: t('manual'), upstream: t('catalog'), documentation: t('documentation'), unknown: t('unknown'), mixed: t('mixed'),
+  }
+  function note(field: InheritedField, original?: string) {
+    const change = changes.value[field]
+    if (!change) {
+      const source = names[original ?? 'unknown'] ?? t('unknown')
+      return { source, badge: original === 'manual' || original === 'mixed' ? source : undefined }
+    }
+    const emptyLimit = (field === 'context_window_tokens' || field === 'max_output_tokens') && form[field] === ''
+    const noLevels = (field === 'reasoning_efforts' || field === 'reasoning_effort_map') && !form.reasoning_efforts_known
+    return change === 'upstream' || emptyLimit || noLevels
+      ? { source: t('inherited') }
+      : { source: t('manual'), badge: t('manual') }
+  }
   return {
-    text_conversation: t('chatSource', { source: textConversationSource(sources) }),
-    streaming: source('streaming'), tools: source('tools'), reasoning: source('reasoning'), input_image: source('input_image'), input_audio: source('input_audio'),
-    output_image: t('imageSource', { source: source('output_image') }),
-    context_window_tokens: t('contextSource', { source: limit('context_window') }),
-    max_output_tokens: limit('max_output'),
-    reasoning_efforts_unknown: t('unknownEfforts'),
+    text_conversation: note('text_conversation', textConversationSource(sources)),
+    streaming: note('streaming', sources?.streaming),
+    tools: note('tools', sources?.tools),
+    reasoning: note('reasoning', sources?.reasoning),
+    input_image: note('input_image', sources?.input_image),
+    input_audio: note('input_audio', sources?.input_audio),
+    output_image: note('output_image', sources?.output_image),
+    context_window_tokens: note('context_window_tokens', sources?.context_window),
+    max_output_tokens: note('max_output_tokens', sources?.max_output),
+    reasoning_efforts: note('reasoning_efforts', sources?.reasoning_efforts),
+    reasoning_effort_map: note('reasoning_effort_map', sources?.reasoning_effort_map),
   }
 })
 
@@ -57,18 +75,10 @@ function save() {
 
 <template>
   <ModalDialog wide :busy="saving" :dirty="dirty" :error="error" :title="t('editTitle', { alias: route.route_alias })" @close="emit('close')">
-    <form id="route-form" class="form-stack" @submit.prevent="save">
-      <div class="read-only-box"><span>{{ t('upstreamModel') }}</span><code>{{ route.upstream_model }}</code><small>{{ t('modelHint') }}</small></div>
-      <div class="privacy-note"><strong>{{ t('defaults') }}</strong><span>{{ t('defaultsHint') }}</span><button class="button button--small button--secondary" type="button" @click="restoreDefaults">{{ t('restore') }}</button></div>
-      <label>{{ t('alias') }}<input v-model.trim="form.route_alias" required></label>
-      <div class="toggle-grid">
-        <label class="toggle-row"><input v-model="form.enabled" type="checkbox"><span><strong>{{ t('enable') }}</strong><small>{{ t('disabledHint') }}</small></span></label>
-        <label class="toggle-row"><input v-model="form.public_visible" type="checkbox"><span><strong>{{ t('direct') }}</strong><small>{{ t('directHint') }}</small></span></label>
-      </div>
+    <form id="route-form" class="form-stack editor-form" @submit.prevent="save">
+      <RouteBasics :form="form" :upstream-model="route.upstream_model" />
       <RoutePriceFields :form="form" />
-      <RouteMetadataFields :form="form" :legend="t('overrides')" :notes="notes" @edit="edited">
-        <template #capabilities><p class="muted">{{ t('overridesHint') }}</p></template>
-      </RouteMetadataFields>
+      <RouteMetadataFields :form="form" :legend="t('overrides')" :notes="notes" @edit="edited" @restore="restoreDefaults" />
       <RouteTimeoutFields :form="form" />
     </form>
     <template #footer><button class="button button--quiet" type="button" @click="emit('close')">{{ t('cancel') }}</button><button class="button button--primary" form="route-form" :disabled="saving">{{ saving ? t('saving') : t('save') }}</button></template>

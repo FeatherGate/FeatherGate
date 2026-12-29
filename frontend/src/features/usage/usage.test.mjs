@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { axisTicks, chartLayout } from './chart.ts'
 import { costComposition } from './composition.ts'
-import { describeChange, relativeChange } from './metrics.ts'
+import { cacheSavingsRate, describeChange, relativeChange } from './metrics.ts'
 import { sortRows, usageColumns, usageCSV } from './table.ts'
 import { chooseRange, drillInto, readView, requestsHref, usageQuery, viewHash, viewRange } from './view.ts'
 
@@ -137,4 +137,75 @@ test('the CSV escapes names and keeps unknown amounts blank', () => {
 test('cost composition is absent without priced requests', () => {
   assert.equal(costComposition(null), null)
   assert.equal(costComposition({ requests: 1, input_cost_nano: 0, cached_input_cost_nano: 0, cache_write_cost_nano: 0, output_cost_nano: 0, uncached_input_tokens: 5, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 0 }), null)
+})
+
+test('cache savings use the current breakdown, including audio, even when historical prices differ', () => {
+  const cost_breakdown = {
+    requests: 2, input_cost_nano: 80, cached_input_cost_nano: 20, cache_write_cost_nano: 10,
+    audio_input_cost_nano: 30, output_cost_nano: 50, audio_duration_cost_nano: 10,
+  }
+  const totals = { cost_breakdown, cost_nano: 900, savings_nano: 50 }
+  assert.equal(cacheSavingsRate(totals), 0.2)
+  assert.equal(cacheSavingsRate({ ...totals, cost_breakdown: null }), null)
+  assert.equal(cacheSavingsRate({ ...totals, savings_nano: -50 }), null)
+  assert.equal(cacheSavingsRate({ ...totals, savings_nano: 0 }), null)
+  assert.equal(cacheSavingsRate({
+    savings_nano: 50,
+    cost_breakdown: { requests: 1, input_cost_nano: 0, cached_input_cost_nano: 0, cache_write_cost_nano: 0, output_cost_nano: 0 },
+  }), 1)
+})
+
+const savingsChart = (...groups) => chartLayout({
+  bucket: 'day', split: 'route', metric: 'savings', width: 320,
+  series: series(...groups.map((amounts, index) => ({
+    value: String(index), points: amounts.map(savings_nano => point({ savings_nano })),
+  }))),
+})
+
+test('negative savings use a top zero axis and distinct labels down to one nano USD', () => {
+  const chart = savingsChart([-1, null, -2, 0])
+  assert.equal(chart.empty, false)
+  assert.deepEqual(chart.totals, [-1, 0, -2, 0])
+  assert.deepEqual(chart.ticks.map(tick => tick.value), [-2, -1, 0])
+  assert.deepEqual(chart.ticks.map(tick => tick.label), ['-$0.000000002', '-$0.000000001', '$0'])
+  assert.equal(chart.ticks.at(-1).y, chart.plot.top)
+  assert.deepEqual(chart.bars.map(bar => bar.bucket), [0, 2])
+  assert.ok(chart.bars.every(bar => bar.y === chart.plot.top))
+  assert.equal(chart.bars[1].height, chart.plot.height)
+  assert.equal(chart.bars[0].height * 2, chart.bars[1].height)
+})
+
+test('positive and negative savings stack separately at one scale even if their net is zero', () => {
+  const chart = savingsChart([3], [-1], [1], [-3])
+  assert.equal(chart.empty, false)
+  assert.deepEqual(chart.totals, [0])
+  const zero = chart.ticks.find(tick => tick.value === 0).y
+  const [up, down, upper, lower] = chart.bars
+  assert.equal(up.y + up.height, zero)
+  assert.equal(down.y, zero)
+  assert.equal(upper.y + upper.height, up.y)
+  assert.equal(lower.y, down.y + down.height)
+  assert.equal(up.height, 3 * down.height)
+  assert.equal(upper.height, down.height)
+  assert.equal(lower.height, up.height)
+  assert.equal(upper.y, chart.plot.top)
+  assert.equal(lower.y + lower.height, chart.plot.top + chart.plot.height)
+})
+
+test('signed savings span both extrema across buckets and keep signed net totals', () => {
+  const chart = savingsChart([8, -6, 0], [-3, -5, null], [2, 1, 0])
+  assert.deepEqual(chart.totals, [7, -10, 0])
+  assert.ok(chart.ticks[0].value <= -11)
+  assert.ok(chart.ticks.at(-1).value >= 10)
+  assert.equal(chart.ticks.filter(tick => tick.value === 0).length, 1)
+  assert.ok(chart.bars.every(bar => bar.y >= chart.plot.top && bar.y + bar.height <= chart.plot.top + chart.plot.height))
+})
+
+test('nonnegative savings retain the original bottom axis, bar heights and empty state', () => {
+  const chart = savingsChart([1, 4], [3, 0])
+  assert.equal(chart.signed, false)
+  assert.deepEqual(chart.ticks.map(tick => tick.value), axisTicks(4))
+  assert.equal(chart.ticks[0].y, chart.plot.top + chart.plot.height)
+  assert.deepEqual(chart.bars.map(bar => bar.height), [54, 162, 216])
+  assert.equal(savingsChart([null, 0]).empty, true)
 })

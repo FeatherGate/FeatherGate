@@ -3,7 +3,7 @@
   <img src="assets/brand/feathergate.svg" alt="FeatherGate" width="360">
 </picture>
 
-简体中文 · [English](README.en.md)　｜　[快速开始](#快速开始) · [控制台](#控制台) · [性能实测](#性能实测) · [部署与升级](docs/deploy.md)
+简体中文 · [English](README.en.md)　｜　[下载 v0.1.0](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) · [快速开始](#快速开始) · [控制台](#控制台) · [性能实测](#性能实测) · [部署与升级](docs/deploy.md)
 
 **FeatherGate 是轻量的自托管 AI 网关。** 给应用一个固定入口，在自己的服务器上管理模型、线路和密钥。
 
@@ -12,6 +12,7 @@
 - **一份程序就能运行。** Go 二进制内嵌中英文 Web 控制台，数据存入 SQLite。内存紧张时，网关会让新请求短暂排队。
 - **一个接口接入多家模型。** 用 Chat Completions 调用 OpenAI 兼容、Anthropic 和 Gemini 上游，支持流式输出和工具调用。
 - **出错时知道发生了什么。** Chat 在输出前遇到可重试错误时可以换线。请求日志保留每次尝试、失败原因、首段耗时和最终线路。
+- **发现异常线路。** 从概览跳到出错的线路或供应商，确认告警后只在故障再次发生时提醒。自动检查有次数上限，可能收费的文本验证默认关闭。
 - **按应用分配用量。** 每个 Key 可独立限制模型、每分钟和每日请求数。从费用或 Token 统计可直接跳到对应请求。
 
 ## 快速开始
@@ -32,7 +33,7 @@ docker compose build &&
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$HOME/gateway-local.crt"
 ```
 
-打开 [控制台](https://localhost)，用 `admin` 和初始密码登录，在 **Settings** 修改密码。自有域名部署请打开你的控制台域名。
+打开 [控制台](https://localhost)，用 `admin` 和初始密码登录，在 **设置 → 账号设置** 修改密码。自有域名部署请打开你的控制台域名。
 
 ### 发出第一条请求
 

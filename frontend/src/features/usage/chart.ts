@@ -44,6 +44,15 @@ export function axisTicks(max: number): number[] {
   return Array.from({ length: count + 1 }, (_, index) => index * step)
 }
 
+// Both sides use the same rounded step. A fraction of one nano USD would
+// produce duplicate money labels for the smallest savings.
+function savingsTicks(low: number, high: number) {
+  const step = Math.ceil(axisTicks(high - low)[1])
+  const first = Math.floor(low / step)
+  const last = Math.ceil(high / step)
+  return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step)
+}
+
 const height = 260
 const margin = { left: 72, right: 16, top: 14, bottom: 30 }
 
@@ -59,7 +68,6 @@ export function chartLayout({ series, metric: metricKey, bucket, split, width: a
   const metric = metrics[metricKey]
   const { buckets } = series
   const width = Math.max(available, 320)
-  const plot = { ...margin, width: width - margin.left - margin.right, height: height - margin.top - margin.bottom }
   const groups = series.groups.map((group, index) => {
     const other = group.other ?? group.value === OTHER
     return {
@@ -70,24 +78,47 @@ export function chartLayout({ series, metric: metricKey, bucket, split, width: a
   const totals = buckets.map((_, index) => metric.additive
     ? groups.reduce((total, group) => total + (group.values[index] ?? 0), 0)
     : Math.max(-Infinity, ...groups.map((group) => group.values[index] ?? -Infinity)))
-  const peak = Math.max(0, ...totals.filter(Number.isFinite))
-  const ticks = axisTicks(metric.ceiling && peak > 0 ? Math.max(peak, Math.min(metric.ceiling, peak * 1.05)) : peak)
-  const top = ticks.at(-1) || 1
+  // A more expensive cache can make savings negative. The tooltip uses the
+  // net amount, but each stack must fit even when the two sides cancel out.
+  let low = 0
+  let peak = Math.max(0, ...totals.filter(Number.isFinite))
+  if (metricKey === 'savings') {
+    totals.forEach((net, index) => {
+      const negative = groups.reduce((sum, group) => sum + Math.min(0, group.values[index] ?? 0), 0)
+      low = Math.min(low, negative)
+      peak = Math.max(peak, net - negative)
+    })
+  }
+  const signed = low < 0
+  const ticks = signed ? savingsTicks(low, peak) : axisTicks(metric.ceiling && peak > 0 ? Math.max(peak, Math.min(metric.ceiling, peak * 1.05)) : peak)
+  const tickLabels = ticks.map(value => metric.format(value))
+  const left = signed ? Math.max(margin.left, ...tickLabels.map(label => 12 + 7 * label.length)) : margin.left
+  const plot = { ...margin, left, width: width - left - margin.right, height: height - margin.top - margin.bottom }
+  const top = ticks.at(-1)!
+  const bottom = ticks[0]
   const slot = plot.width / Math.max(buckets.length, 1)
   const barWidth = Math.max(1.5, Math.min(34, slot * 0.66))
   const x = (index: number) => plot.left + slot * (index + 0.5)
-  const y = (value: number) => plot.top + plot.height - (value / top) * plot.height
-  const empty = !buckets.length || peak === 0
+  const y = (value: number) => plot.top + plot.height - ((value - bottom) / (top - bottom)) * plot.height
+  const empty = !buckets.length || (!signed && peak === 0)
   const labelEvery = Math.max(1, Math.ceil(buckets.length / Math.max(1, Math.floor(plot.width / 64))))
 
   const bars = empty || !metric.additive ? [] : buckets.flatMap((_, index) => {
-    let base = 0
+    let positive = 0
+    let negative = 0
     return groups.flatMap(({ color, values }) => {
       const value = values[index] ?? 0
-      if (value <= 0) return []
-      const bottom = y(base)
-      base += value
-      return [{ bucket: index, x: x(index) - barWidth / 2, y: y(base), width: barWidth, height: Math.max(0.5, bottom - y(base)), rx: groups.length === 1 ? 3 : 0, color }]
+      if (!value || (!signed && value < 0)) return []
+      const start = value > 0 ? positive : negative
+      const end = start + value
+      if (value > 0) positive = end
+      else negative = end
+      const barY = y(Math.max(start, end))
+      const barHeight = y(Math.min(start, end)) - barY
+      return [{
+        bucket: index, x: x(index) - barWidth / 2, y: barY, width: barWidth,
+        height: signed ? barHeight : Math.max(0.5, barHeight), rx: groups.length === 1 ? 3 : 0, color,
+      }]
     })
   })
   const lines = empty || metric.additive ? [] : groups.map(({ key, color, values }) => {
@@ -98,8 +129,8 @@ export function chartLayout({ series, metric: metricKey, bucket, split, width: a
   })
 
   return {
-    width, height, plot, empty, groups, totals, bars, lines, x,
-    ticks: ticks.map((value) => ({ value, y: y(value), label: metric.format(value) })),
+    width, height, plot, empty, groups, totals, bars, lines, x, signed,
+    ticks: ticks.map((value, index) => ({ value, y: y(value), label: tickLabels[index] })),
     labels: buckets.flatMap(({ start }, index) => (index % labelEvery ? [] : [{ x: x(index), text: bucketLabel(start, bucket) }])),
     slots: buckets.map((_, index) => ({ x: plot.left + slot * index, width: slot })),
   }

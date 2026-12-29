@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { NOW } from './admin.fixture.mjs'
-import { labelled, launch, sentBy, withConsole } from './harness.mjs'
+import { launch, sentBy, withConsole } from './harness.mjs'
 
 let browser
 before(async () => { browser = await launch() })
@@ -27,7 +27,7 @@ async function scenario(reply, check, width = 1440, supplied = changes) {
   await withConsole(browser, { hash: '#/settings', now: NOW, viewport: { width, height: 844 }, routes }, async ({ page, requests, settled }) => {
     const content = page.locator('.settings-content')
     const button = name => page.getByRole('button', { name, exact: true })
-    const draft = labelled(content, 'Connect timeout')
+    const draft = content.getByLabel('连接超时', { exact: true })
     await draft.fill('19')
     await button('配置导入 / 导出').click()
     await page.locator('main input[type=file]').setInputFiles({ name: 'changes.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
@@ -48,7 +48,7 @@ for (const width of [1440, 390]) {
     const rows = await preview.locator('li').allTextContents()
     assert.ok(rows.some(text => /最长总时长.*150 秒.*不限/.test(text)))
     assert.ok(rows.some(text => /保留.*63 天.*45 天/.test(text)))
-    assert.ok(rows.some(text => /私网.*开启.*关闭/.test(text)))
+    assert.ok(rows.some(text => /允许访问内网服务.*开启.*关闭/.test(text)))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     assert.deepEqual((await apply()).body, { revision: 'snapshot', config: file, decisions: {} })
     await settled()
@@ -56,10 +56,10 @@ for (const width of [1440, 390]) {
     // The gateway draft prevents a silent settings reload, so the old retention
     // value must be identified as stale even though the user never edited it.
     await page.getByRole('button', { name: '日志保留', exact: true }).click()
-    assert.equal(await labelled(content, '请求元数据保留天数').inputValue(), '63')
+    assert.equal(await content.getByLabel('日志保留天数', { exact: true }).inputValue(), '63')
     assert.match(await content.locator('.inline-warning').textContent(), /按服务器已保存.*核对保存结果/)
     await page.getByRole('button', { name: '网关设置', exact: true }).click()
-    assert.equal(await labelled(content, 'Connect').inputValue(), '19')
+    assert.equal(await content.getByLabel('连接超时', { exact: true }).inputValue(), '19')
   }, width))
 }
 

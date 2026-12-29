@@ -1,0 +1,157 @@
+/* Settings share the console palette. Layout follows the space left by the sidebar. */
+.settings-layout {
+  max-width: 1160px;
+  container: settings / inline-size;
+}
+.settings-layout .page-header { margin-bottom: 10px; }
+.settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px clamp(12px, 2.5cqi, 32px);
+  border-bottom: 1px solid var(--line-strong);
+  margin-bottom: 22px;
+}
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: -1px;
+  padding: 12px 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.settings-nav button:hover { color: var(--accent-dark); }
+.settings-nav button.active { color: var(--accent-dark); font-weight: 650; border-bottom-color: currentColor; }
+.settings-nav button:focus-visible, .settings-guide summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.settings-section {
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 22px 24px;
+  overflow-wrap: anywhere;
+  color: var(--gw-ink-2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.settings-content > .form-actions { margin-bottom: 16px; }
+.settings-narrow { max-width: 780px; }
+.settings-section :is(h2, h3) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  line-height: 26px;
+  color: var(--ink);
+}
+.settings-section > h2 { margin-bottom: 12px; }
+.settings-section :is(h2, h3, .setting-row) > svg { color: var(--accent-dark); flex: none; width: 20px; height: 20px; }
+.settings-section > .panel-header { padding: 0 0 16px; margin-bottom: 18px; }
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 64px;
+  padding-block: 12px;
+}
+.setting-row + .setting-row { border-top: 1px solid var(--gw-line-soft); }
+.setting-label { display: flex; align-items: center; gap: 1px; min-width: 0; }
+.setting-row label, .setting-label { color: var(--gw-ink-2); font-weight: 500; font-size: 14px; }
+.settings-section .setting-label label { width: auto; cursor: pointer; }
+.setting-unit {
+  position: relative;
+  flex: none;
+  width: 146px;
+}
+.setting-row input:not([type=checkbox]), .setting-row select { min-width: 0; min-height: 38px; font-size: 14px; }
+.setting-row > :is(input:not([type=checkbox]), select) { width: 54%; max-width: 370px; }
+.setting-unit input {
+  padding: 7px 44px 7px 12px;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.setting-unit input::placeholder { color: var(--ink-soft); }
+.setting-unit input::-webkit-inner-spin-button { appearance: none; }
+.setting-unit span {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+.setting-unit input[type=number]:placeholder-shown { padding-right: 8px; }
+.setting-unit input[type=number]:placeholder-shown + span { visibility: hidden; }
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 20px;
+}
+.settings-actions > span { font-size: 14px; color: var(--gw-ink-2); }
+.settings-actions .button { min-height: 38px; font-size: 14px; }
+.settings-guide { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 18px; }
+.settings-guide summary { cursor: pointer; color: var(--accent-dark); font-weight: 600; }
+.settings-guide .read-only-box { gap: 10px; margin-top: 12px; padding: 18px; }
+.settings-guide :is(p, small) { font-size: 14px; margin: 0; }
+.settings-guide > p { margin-top: 12px; }
+.settings-guide code { padding: 8px; background: var(--paper); font-size: 13px; }
+.settings-section .display-preferences { max-width: unset; }
+.config-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.config-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--gw-surface-2);
+}
+.settings-section .config-card h3 { gap: 4px; font-size: 15px; }
+.config-card h3 > svg { margin-right: 5px; }
+.config-card p { margin: 8px 0 18px; }
+.config-card small { max-width: 100%; margin-top: 10px; }
+.config-card > button { margin-top: auto; }
+.config-card .file-button { margin-bottom: 12px; }
+.config-card .file-button:focus-within { outline: 2px solid var(--accent); }
+
+@container settings (max-width: 850px) {
+  .settings-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+  .settings-nav button { min-height: 42px; margin: 0; border: 0; border-radius: 8px; padding: 7px 3px; }
+  .settings-nav button.active { background: var(--accent-soft); }
+}
+@container settings (max-width: 620px) {
+  .settings-layout .page-header { margin-bottom: 6px; }
+  .settings-nav { margin-bottom: 16px; }
+  .settings-nav button { font-size: 13px; }
+  .settings-nav svg { display: none; }
+  .settings-section { padding: 16px; }
+  .settings-section > h2 { margin-bottom: 6px; }
+  .setting-unit { width: 132px; }
+  .setting-row { min-height: 60px; padding-block: 10px; }
+  .settings-actions { flex-direction: column; align-items: stretch; gap: 10px; margin-top: 16px; }
+  .settings-actions .button { min-height: 42px; }
+  .settings-actions > span { text-align: center; }
+  .settings-narrow .setting-row:has(> input, > select) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .settings-narrow .setting-row > :is(input, select) { width: 100%; max-width: none; }
+  .config-columns { grid-template-columns: minmax(0, 1fr); }
+  .config-card { padding: 14px; }
+}
+@container settings (max-width: 350px) {
+  .settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting-row:has(.setting-unit) { flex-wrap: wrap; }
+}

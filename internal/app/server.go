@@ -18,6 +18,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/FeatherGate/FeatherGate/assets/brand"
@@ -29,6 +30,7 @@ const sessionCookie = "gw_admin_session"
 const csrfCookie = "gw_admin_csrf"
 
 type Server struct {
+	probeMu      sync.Mutex
 	memory       *admission.Manager
 	cfg          Config
 	store        *Store
@@ -180,6 +182,8 @@ func (s *Server) routes() {
 
 	s.adminMux.HandleFunc("GET /admin/api/routes", s.requireAdmin(s.adminRoutesList, false))
 	s.adminMux.HandleFunc("GET /admin/api/route-health", s.requireAdmin(s.adminRouteHealth, false))
+	s.adminMux.HandleFunc("GET /admin/api/route-health/probes", s.requireAdmin(s.adminHealthProbeUsage, false))
+	s.adminMux.HandleFunc("POST /admin/api/route-health/acknowledge", s.requireAdmin(s.adminAcknowledgeHealth, true))
 	s.adminMux.HandleFunc("POST /admin/api/routes", s.requireAdmin(s.adminRoutesCreate, true))
 	s.adminMux.HandleFunc("PATCH /admin/api/routes/{id}", s.requireAdmin(s.adminRouteUpdate, true))
 	s.adminMux.HandleFunc("GET /admin/api/routes/{id}/references", s.requireAdmin(s.adminRouteReferences, false))

@@ -8,5 +8,7 @@ import './styles/pricing.css'
 import './styles/theme.css'
 import './styles/usage.css'
 import './styles/preferences.css'
+import './styles/settings.css'
+import './styles/forms.css'
 
 createApp(App).mount('#app')

@@ -47,7 +47,7 @@ test('key rows summarise permissions, limits and content logging', () => keysPag
     reasoning_policy: { default: { mode: 'force', effort: 'high' }, models: { 'route-alpha': { mode: 'follow' } } } }),
 ], {}, async ({ page }) => {
   assert.deepEqual(await page.locator('main tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent))), [
-    ['alicesk-gw-abcdef…wxyz', '启用', 'All Models思考：跟随客户端', 'RPM 不限每日 不限', '不保存', '12/20 17:00', '编辑轮换删除'],
+    ['alicesk-gw-abcdef…wxyz', '启用', '全部模型思考：跟随客户端', 'RPM 不限每日 不限', '不保存', '12/20 17:00', '编辑轮换删除'],
     ['limitedsk-gw-abcdef…wxyz', '停用', '2 个模型思考：强制 high · 1 个模型设置', 'RPM 60每日 1000', '保存 7 天', '—', '编辑轮换删除'],
   ])
 }))
@@ -56,7 +56,7 @@ test('key rows summarise permissions, limits and content logging', () => keysPag
 const forever = key({ save_content: true })
 
 test('permanent content retention is named in the list', () => keysPage([forever], {}, async ({ page }) => {
-  assert.equal(await page.locator('main tbody td').nth(4).textContent(), '保存 · 永久')
+  assert.equal(await page.locator('main tbody td').nth(4).textContent(), '随日志保留')
 }))
 
 test('editing a key with permanent retention keeps it', () => keysPage([forever], { 'PATCH /keys/11': () => ({ body: forever }) }, async ({ page, dialog, field, sent }) => {
@@ -82,16 +82,16 @@ test('settings put back as they were are not unsaved changes', () => keysPage([k
 
 test('what a hidden key setting still remembers is not an unsaved change', () => keysPage([key()], {}, async ({ page, dialog, field, closed }) => {
   await page.getByRole('button', { name: '编辑' }).click()
-  await field('Selected Models').check()
+  await field('指定模型').check()
   await field('route-alpha').check()
   await page.keyboard.press('Escape')
   assert.equal(await dialog.count(), 1)
-  await field('All Models').check()
-  await field('保存 prompt').check()
+  await field('全部模型').check()
+  await field('保存提示词与模型输出').check()
   await field('正文保留').selectOption('90')
   await page.keyboard.press('Escape')
   assert.equal(await dialog.count(), 1)
-  await field('保存 prompt').uncheck()
+  await field('保存提示词与模型输出').uncheck()
   await page.keyboard.press('Escape')
   await closed()
 }))
@@ -113,7 +113,7 @@ test('a created key is shown once and can be copied', () => keysPage([key()], { 
 test('model permissions, reasoning levels, limits and retention are sent together', () => keysPage([key()], { 'POST /keys': () => ({ status: 201, body: { key: key(), secret: 'sk-gw-abcdef-synthetic-wxyz' } }) }, async ({ page, dialog, field, sent }) => {
   await page.getByRole('button', { name: '生成 API Key' }).click()
   await field('名称').fill('bob')
-  await dialog.getByRole('radio', { name: 'Selected Models' }).check()
+  await dialog.getByRole('radio', { name: '指定模型' }).check()
   assert.deepEqual(await dialog.locator('.selection-list--models strong').allTextContents(), ['general-chat', 'route-alpha', 'route-beta'])
   await dialog.getByRole('checkbox', { name: /^route-alpha/ }).check()
   await dialog.getByRole('checkbox', { name: /^general-chat/ }).check()
@@ -126,9 +126,9 @@ test('model permissions, reasoning levels, limits and retention are sent togethe
   assert.equal(await effort.inputValue(), 'follow')
   assert.deepEqual(await effort.locator('option').allTextContents(), ['不强制（跟随客户端 / Agent 输入）', 'none（关闭思考）', 'medium'])
   await effort.selectOption('medium')
-  await field('RPM').fill('60')
+  await field('每分钟请求数（RPM）').fill('60')
   await field('每日请求数').fill('1000')
-  await field('保存 prompt').check()
+  await field('保存提示词与模型输出').check()
   await field('正文保留').selectOption('custom')
   await field('自定义天数').fill('14')
   assert.deepEqual((await sent('POST /keys', () => dialog.getByRole('button', { name: '生成 Key' }).click())).body, {
@@ -209,7 +209,7 @@ test('fallback order is changed one step or by suggestion, and restored when sav
     assert.deepEqual(await patched(() => page.getByRole('button', { name: '下移' }).first().click()), { ...GROUP, route_ids: [22, 21, 23] })
     await until(async () => assert.deepEqual(await order(), ['route-beta', 'route-alpha', 'route-gamma']))
     assert.equal(await page.getByRole('button', { name: '上移' }).first().isDisabled(), true)
-    assert.deepEqual(await patched(() => sent('POST /model-groups/51/suggest-order', () => page.getByRole('button', { name: '按费用重新建议' }).click())), { ...GROUP, route_ids: [23, 22, 21] })
+    assert.deepEqual(await patched(() => sent('POST /model-groups/51/suggest-order', () => page.getByRole('button', { name: '按费用排序并保存' }).click())), { ...GROUP, route_ids: [23, 22, 21] })
     await until(async () => assert.deepEqual(await order(), ['route-gamma', 'route-beta', 'route-alpha']))
     fail = true
     const before = loads()
@@ -248,25 +248,25 @@ const STATUS = {
 }
 const settingsPage = (section, api, body) => consolePage('#/settings', { 'GET /settings': () => ({ body: SETTINGS }), 'GET /system/status': () => ({ body: STATUS }), ...api }, async t => {
   await t.page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: section }).click()
-  await body({ ...t, field: name => labelled(t.page.locator('.settings-content'), name) })
+  await body({ ...t, field: name => t.page.locator('.settings-content').getByLabel(new RegExp('^' + name)) })
 })
 
 test('gateway timeouts load and save under their current names, with an empty total as unlimited', () => settingsPage('网关设置', { 'PATCH /settings': () => ({ body: SETTINGS }) }, async ({ page, field, sent }) => {
-  await until(async () => assert.equal(await field('Connect').inputValue(), '8'))
-  assert.deepEqual(await Promise.all(['入站请求体', '切换线路前等待', '流式空闲超时', '最长总时长'].map(name => field(name).inputValue())), ['100', '90', '240', ''])
+  await until(async () => assert.equal(await field('连接超时').inputValue(), '8'))
+  assert.deepEqual(await Promise.all(['上传超时', '切换线路前等待', '流式空闲超时', '最长总时长'].map(name => field(name).inputValue())), ['100', '90', '240', ''])
   const save = async () => (await sent('PATCH /settings', () => page.getByRole('button', { name: /^保存/ }).click())).body
   const { retention, ...gateway } = SETTINGS
   assert.deepEqual(await save(), gateway)
   assert.equal(await page.locator('.success-banner').textContent(), '设置已保存，后续请求生效，无需重启。')
   await field('最长总时长').fill('7200')
   await field('流式空闲超时').fill('120')
-  await field('允许私网').check()
+  await field('允许访问内网服务').check()
   assert.deepEqual(await save(), { ...gateway, timeouts: { ...SETTINGS.timeouts, max_duration: 7200, stream_idle: 120 }, allow_private_upstreams: true })
 }))
 
 test('retention can be saved and cleaned up on demand', () => settingsPage('日志保留', { 'PATCH /settings': () => ({ body: SETTINGS }), 'POST /system/cleanup': () => ({ body: { ok: true } }) }, async ({ page, field, sent }) => {
-  await until(async () => assert.equal(await field('请求元数据保留天数').inputValue(), '180'))
-  await field('请求元数据保留天数').fill('30')
+  await until(async () => assert.equal(await field('日志保留天数').inputValue(), '180'))
+  await field('日志保留天数').fill('30')
   assert.deepEqual((await sent('PATCH /settings', () => page.getByRole('button', { name: /^保存/ }).click())).body, { revision: 's-1', retention: { metadata_days: 30 } })
   await sent('POST /system/cleanup', () => page.getByRole('button', { name: '立即执行清理' }).click())
   await until(async () => assert.equal(await page.locator('.success-banner').textContent(), '日志清理已完成。'))
@@ -320,6 +320,6 @@ test('system status is readable and can start a provider sync', () => settingsPa
   const content = page.locator('.settings-content')
   await until(async () => assert.match(await content.textContent(), /2026\.12\.25\.1/))
   const text = await content.textContent()
-  for (const part of ['uptime 90.0 s', '50.0 MB', '1.50 GB', '> 1 GB', '12/20 04:10', '12/20 04:00', '12/21 04:00']) assert.ok(text.includes(part), part)
-  await sent('POST /providers/sync-all', () => page.getByRole('button', { name: /同步/ }).last().click())
+  for (const part of ['已运行 90.0 s', '50.0 MB', '1.50 GB', '> 1 GB', '12/20 04:10', '12/20 04:00', '12/21 04:00']) assert.ok(text.includes(part), part)
+  await sent('POST /providers/sync-all', () => page.getByRole('button', { name: '立即同步所有 Provider', exact: true }).click())
 }))

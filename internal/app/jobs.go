@@ -53,6 +53,11 @@ func (s *Server) runDueJobs(ctx context.Context) {
 			}
 		}
 	}
+	if err == nil && ctx.Err() == nil {
+		if probeErr := s.runHealthProbe(ctx, time.Now()); probeErr != nil && ctx.Err() == nil {
+			s.logf("automatic route verification failed: %v", probeErr)
+		}
+	}
 }
 
 // A failed automatic sync is retried a few times the same day, for the failed

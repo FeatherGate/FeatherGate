@@ -56,3 +56,12 @@ export function describeChange(change: number | null): Change | null {
 export function share(part: number, whole: number): number | null {
   return whole > 0 ? part / whole : null
 }
+
+// Compare the same requests at current route prices, with and without cache hits.
+// Historical cost_nano may use different prices and cover a different set of requests.
+export function cacheSavingsRate({ cost_breakdown: costs, savings_nano: saved }: Pick<UsageMetrics, 'cost_breakdown' | 'savings_nano'>) {
+  if (!costs || !costs.requests || saved == null || saved <= 0) return null
+  const actual = costs.input_cost_nano + costs.cached_input_cost_nano + costs.cache_write_cost_nano
+    + (costs.audio_input_cost_nano ?? 0) + costs.output_cost_nano + (costs.audio_duration_cost_nano ?? 0)
+  return share(saved, actual + saved)
+}

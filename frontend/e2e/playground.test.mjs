@@ -30,7 +30,7 @@ async function playground({ hash = '#/playground', reply = () => finished(), ...
     const form = page.locator('.playground-form')
     const output = page.locator('.playground-output')
     const send = form.locator('button[type=submit]')
-    const field = name => form.getByLabel(name)
+    const field = name => form.locator('input, select, textarea').and(form.getByLabel(name))
     await until(async () => assert.notEqual(await form.locator('select[required]').inputValue().catch(() => 'temporary'), ''))
     await body({
       page, form, output, requests, settled, field, send,
@@ -50,7 +50,7 @@ async function playground({ hash = '#/playground', reply = () => finished(), ...
 }
 
 test('a default chat request sends only what is set, over the keep-alive stream', () => playground({}, async ({ field, submit, requests }) => {
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   assert.deepEqual((await submit()).body, {
     api: 'chat', target_type: 'group', target_id: 51,
     request: { model: 'general-chat', stream: true, stream_options: { include_usage: true }, messages: [SYSTEM, { role: 'user', content: 'hello' }] },
@@ -61,18 +61,18 @@ test('a default chat request sends only what is set, over the keep-alive stream'
 test('chat controls override conflicting advanced JSON', () => playground({ hash: '#/playground?route=21' }, async ({ field, submit, open, form }) => {
   await field('以下游 Key 身份测试').selectOption({ label: 'alice' })
   await field('历史消息 JSON').fill('[{"role":"assistant","content":"before"}]')
-  await field('System Prompt').fill('')
-  await field('User Message').fill('hello')
+  await field('系统提示词').fill('')
+  await field('用户消息').fill('hello')
   await field('Temperature').fill('0.2')
   await field('Top P').fill('0.9')
   await field('Max Tokens').fill('64')
   // The route declares low and high only.
-  assert.deepEqual(await field('Reasoning / Thinking').locator('option').allTextContents(), ['Default', 'low', 'high'])
-  await field('Reasoning / Thinking').selectOption('high')
-  await form.getByRole('checkbox', { name: /上游 SSE Stream/ }).uncheck()
+  assert.deepEqual(await field('思考强度').locator('option').allTextContents(), ['默认', 'low', 'high'])
+  await field('思考强度').selectOption('high')
+  await form.getByRole('checkbox', { name: /上游流式输出/ }).uncheck()
   await open()
   await field('Tools JSON').fill('[{"type":"function","function":{"name":"weather"}}]')
-  await field('Tool Choice').fill('auto')
+  await field('工具选择').fill('auto')
   await field('高级参数 JSON').fill('{"seed":42,"temperature":1.5,"model":"other","modalities":["audio"]}')
   assert.deepEqual((await submit()).body, {
     api: 'chat', key_id: 11, target_type: 'route', target_id: 21,
@@ -97,13 +97,13 @@ test('chat attaches images and audio as content blocks', () => playground({ hash
 test('Responses uses its own envelope', () => playground({ hash: '#/playground?route=21', reply: () => finished({ api: 'responses' }) }, async ({ field, submit, choose, open }) => {
   await choose('Responses')
   await field('历史消息 JSON').fill('[{"role":"user","content":"before"}]')
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await field('Max Tokens').fill('64')
   await field('推理摘要').selectOption('auto')
   await field('输出详略').selectOption('low')
   await field('在上游保存响应').check()
   await field('previous_response_id').fill('resp_1')
-  await field('Reasoning / Thinking').selectOption('low')
+  await field('思考强度').selectOption('low')
   await open()
   await field('高级参数 JSON').fill('{"messages":[],"max_tokens":5,"reasoning_effort":"max","text":{"format":{"type":"text"}},"metadata":{"a":"b"}}')
   assert.deepEqual((await submit()).body, {
@@ -188,9 +188,17 @@ test('a temporary target sends its own credentials and limits the API choice to 
   assert.equal(await form.getByRole('radio', { name: 'Responses', exact: true }).isDisabled(), true)
   await field('Base URL').fill('https://two.invalid/v1')
   assert.equal(await field('URL 预设').inputValue(), 'custom')
-  await field('Model').last().fill('temporary-model')
+  await field('上游模型').fill('temporary-model')
   await field('临时 API Key').fill('synthetic-key')
-  await field('User Message').fill('hello')
+  const warning = form.getByText(/目标服务器已更改/)
+  await field('Base URL').fill('https://two.invalid:443/v2')
+  assert.equal(await warning.count(), 0)
+  await field('Base URL').fill('https://three.invalid/v1')
+  await warning.waitFor()
+  assert.equal(await field('临时 API Key').inputValue(), 'synthetic-key')
+  await field('Base URL').fill('https://two.invalid/v1')
+  assert.equal(await warning.count(), 0)
+  await field('用户消息').fill('hello')
   assert.deepEqual((await submit()).body, {
     api: 'chat', target_type: 'temporary', base_url: 'https://two.invalid/v1', api_key: 'synthetic-key', protocol: 'gemini',
     request: { model: 'temporary-model', stream: true, stream_options: { include_usage: true }, messages: [SYSTEM, { role: 'user', content: 'hello' }] },
@@ -205,7 +213,7 @@ test('a result shows usage, cost, upstream request and can continue the conversa
   }),
 }, async ({ field, submit, output }) => {
   await field('以下游 Key 身份测试').selectOption({ label: 'alice' })
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   assert.equal((await submit()).body.key_id, 11)
   assert.equal(await output.locator('.response-content pre').textContent(), 'synthetic answer')
   assert.equal(await output.locator('.usage-line').textContent(), 'Input 1200Output 300real缓存命中 800defaultCost $0.0042未缓存输入 400 · 缓存命中 800 · 缓存写入 0 · 输出 300')
@@ -226,7 +234,7 @@ test('a failed run explains the upstream error and keeps its attempts', () => pl
     diagnostics: rejected, attempts: [attempt({ status: 'failed', http_status: 500, diagnostics: rejected })],
   }),
 }, async ({ field, submit, output }) => {
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await submit()
   assert.equal(await output.locator('.response-content pre').textContent(), 'HTTP 500 · synthetic upstream failure')
   assert.equal(await output.locator('.panel-header h2').textContent(), '失败')
@@ -246,7 +254,7 @@ test('the result stream may be split anywhere, and every broken ending is an err
   ]
   let current
   await playground({ reply: () => current() }, async ({ field, submit, output, error }) => {
-    await field('User Message').fill('hello')
+    await field('用户消息').fill('hello')
     for (const [reply, message] of cases) {
       current = reply
       await submit()
@@ -259,7 +267,7 @@ test('the result stream may be split anywhere, and every broken ending is an err
 test('invalid input is rejected before anything is sent', () => playground({}, async ({ field, send, error, open, requests, attach }) => {
   await send.click()
   assert.equal(await error(), '请输入文字，或选择图像/语音文件')
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await field('历史消息 JSON').fill('{}')
   await send.click()
   assert.equal(await error(), '历史消息 JSON 必须是数组')
@@ -277,7 +285,7 @@ test('invalid input is rejected before anything is sent', () => playground({}, a
 }))
 
 test('on a narrow window a new result scrolls into view', () => playground({ viewport: { width: 390, height: 800 } }, async ({ field, submit, output }) => {
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await submit()
   await until(async () => assert.ok(Math.abs(await output.evaluate(panel => panel.getBoundingClientRect().top)) < 120))
 }))
@@ -290,7 +298,7 @@ test('a result that arrived on another page scrolls into view on return', () => 
       await page.getByRole('button', { name: '打开导航' }).click()
       await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name }).click()
     }
-    await field('User Message').fill('hello')
+    await field('用户消息').fill('hello')
     await sentBy(requests, 'POST /tools/playground', () => send.click())
     await nav('API 探测')
     await page.getByRole('heading', { name: 'API 探测' }).waitFor()
@@ -303,7 +311,7 @@ test('a result that arrived on another page scrolls into view on return', () => 
 
 test('a result read on a wide window scrolls into view once the page is reopened on a narrow one', () => playground({}, async ({ page, field, submit, output, settled }) => {
   const nav = name => page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name }).click()
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await submit()
   await nav('API 探测')
   await page.getByRole('heading', { name: 'API 探测' }).waitFor()
@@ -315,7 +323,7 @@ test('a result read on a wide window scrolls into view once the page is reopened
 
 test('a result read on a wide window scrolls into view when the menu is opened on a narrow one, and only once', () => playground({}, async ({ page, field, submit, output, settled }) => {
   const top = () => output.evaluate(panel => panel.getBoundingClientRect().top)
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await submit()
   await settled()
   await page.evaluate(() => new Promise(done => setTimeout(done, 100))) // the page looks for a result in a later frame
@@ -330,8 +338,25 @@ test('a result read on a wide window scrolls into view when the menu is opened o
   assert.ok(await top() > 844)
 }))
 
+test('an empty audio attachment is kept for server validation', () =>
+  playground({ hash: '#/playground?route=21' }, async ({ field, submit, attach }) => {
+    await field('用户消息').fill('hello')
+    await attach('.wav', { name: 'empty.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(0) })
+    assert.deepEqual((await submit()).body.request.messages.at(-1).content, [
+      { type: 'text', text: 'hello' }, { type: 'input_audio', input_audio: { data: '', format: 'wav' } },
+    ])
+  }))
+
+test('phone users can see a validation failure next to the sticky send button', () =>
+  playground({ viewport: { width: 390, height: 844 } }, async ({ send, form }) => {
+    await send.tap()
+    const error = await form.getByRole('alert').boundingBox()
+    assert.ok(error.y >= 0 && error.y + error.height <= 844)
+    assert.ok((await send.boundingBox()).y >= error.y + error.height)
+  }))
+
 test('an empty image file is sent, so the gateway refuses it instead of answering without it', () => playground({ hash: '#/playground?route=21' }, async ({ field, submit, attach, form }) => {
-  await field('User Message').fill('hello')
+  await field('用户消息').fill('hello')
   await attach('.png', { name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) })
   await until(async () => assert.match(await form.textContent(), /empty\.png/))
   assert.deepEqual((await submit()).body.request.messages.at(-1).content, [{ type: 'text', text: 'hello' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,', detail: 'auto' } }])
@@ -340,7 +365,7 @@ test('an empty image file is sent, so the gateway refuses it instead of answerin
 test('leaving and returning keeps the form and result, and reloads the targets', () => playground({
   hash: '#/playground?route=21', routes: { 'POST /tools/probe': () => ({ body: { attempts: [] } }) },
 }, async ({ page, field, submit, output, requests }) => {
-  await field('User Message').fill('keep me')
+  await field('用户消息').fill('keep me')
   await submit()
   const loads = () => requests.filter(request => ['/routes', '/model-groups', '/keys'].includes(request.path)).length
   assert.equal(loads(), 3)
@@ -348,8 +373,40 @@ test('leaving and returning keeps the form and result, and reloads the targets',
   await nav('API 探测')
   await page.getByRole('heading', { name: 'API 探测' }).waitFor()
   await nav('Playground')
-  assert.equal(await field('User Message').inputValue(), 'keep me')
+  assert.equal(await field('用户消息').inputValue(), 'keep me')
   assert.equal(await field('目标').inputValue(), '21')
   assert.equal(await output.locator('.response-content pre').textContent(), 'synthetic answer')
   await until(() => assert.equal(loads(), 6))
 }))
+
+test('switching from transcription flags audio over the Chat limit before sending', () =>
+  playground({ hash: '#/playground?route=21' }, async ({ choose, form, send, attach, requests, error }) => {
+    await choose('转写')
+    await attach('.wav', { name: 'large.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(12 * 1024 * 1024 + 1) })
+    await choose('Chat Completions')
+    await form.getByRole('status').filter({ hasText: /12 MiB/ }).waitFor()
+    await send.click()
+    assert.match(await error(), /12 MiB/)
+    assert.equal(requests.some(request => request.method === 'POST'), false)
+  }))
+
+test('an attachment being read cannot be silently omitted and a read failure allows another choice', () =>
+  playground({}, async ({ page, field, send, attach, requests, error }) => {
+    await field('用户消息').fill('with an image')
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer
+      File.prototype.arrayBuffer = function () {
+        if (this.name !== 'unreadable.png') return read.call(this)
+        return new Promise((_, reject) => { window.failRead = () => reject(new Error('read failed')) })
+      }
+    })
+    await attach('.png', { name: 'unreadable.png', mimeType: 'image/png', buffer: PNG })
+    assert.equal(await send.isDisabled(), true)
+    await field('Temperature').press('Enter')
+    assert.equal(requests.some(request => request.method === 'POST'), false)
+    await page.evaluate(() => window.failRead())
+    await until(async () => assert.equal(await send.isEnabled(), true))
+    assert.match(await error(), /read failed/)
+    await attach('.png', { name: 'valid.png', mimeType: 'image/png', buffer: PNG })
+    await until(async () => assert.equal(await send.isEnabled(), true))
+  }))

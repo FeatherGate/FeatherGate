@@ -30,6 +30,7 @@ async function switchToEnglish({ page, requests, settled }, before, after) {
 async function checkEnglish(page, ...data) {
   const labels = await page.evaluate(() => [
     document.body.innerText,
+    ...Array.from(document.querySelectorAll('[role=tooltip]'), node => node.textContent),
     ...Array.from(document.querySelectorAll('[title], [aria-label], [placeholder], option'), node =>
       [node.title, node.getAttribute('aria-label'), node.getAttribute('placeholder'), node.tagName === 'OPTION' ? node.textContent : ''].join(' ')),
   ])
@@ -71,7 +72,7 @@ test('English provider settings and model discovery preserve user names, metadat
     assert.equal(await labelled(edit, 'Notes').inputValue(), upstream.note)
     await labelled(edit, 'Sync models daily').uncheck()
     await checkEnglish(page, name, upstream.note)
-    const patch = await sentBy(requests, 'PATCH /providers/31', () => button(edit, 'Save and probe').click())
+    const patch = await sentBy(requests, 'PATCH /providers/31', () => button(edit, 'Save changes').click())
     assert.deepEqual(patch.body, {
       revision: 'provider-initial', name, protocol: 'openai', base_url: 'https://one.invalid/v1', note: '主线路', auto_sync: false, model_owner: '',
     })
@@ -199,7 +200,7 @@ test('English key settings fit a phone and rotation uses the revision returned b
     const edit = page.getByRole('dialog', { name: 'Edit ' + name })
     await edit.getByRole('radio', { name: 'Selected Models' }).check()
     await edit.getByRole('checkbox', { name: /route-alpha/ }).check()
-    await labelled(edit, 'Daily requests (Shanghai calendar day)').fill('42')
+    await labelled(edit, 'Daily requests').fill('42')
     await labelled(edit, 'Save prompts and model output').check()
     await labelled(edit, 'Keep content for').selectOption('7')
     await checkEnglish(page, name)

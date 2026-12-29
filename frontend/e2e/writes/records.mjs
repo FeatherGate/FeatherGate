@@ -388,7 +388,7 @@ test('a write that ends on another page locks what it may have changed there unt
     page.once('dialog', prompt => prompt.accept())
     await sent('DELETE /routes/77', () => page.locator('main tbody tr').filter({ hasText: 'doomed' }).getByRole('button', { name: '删除' }).click())
     await visit('#/groups')
-    const buttons = ['编辑', '删除', '按费用重新建议'].map(name => row('chat').getByRole('button', { name }))
+    const buttons = ['编辑', '删除', '按费用排序并保存'].map(name => row('chat').getByRole('button', { name }))
     await buttons[0].waitFor()
     assert.equal(await buttons[0].isDisabled(), false)
     broken = true

@@ -84,7 +84,7 @@ test('search, provider filter and a ?q= link narrow the list together', () => ro
   assert.deepEqual(await rows(), [['没有匹配的 Route。']])
 }))
 
-test('incidents list open ones first, and a failed health read keeps the routes usable', async () => {
+test('incidents list only active alerts, and a failed health read keeps the routes usable', async () => {
   await routesPage({
     timezoneId: 'America/New_York',
     report: { items: [], alerts: [
@@ -96,7 +96,6 @@ test('incidents list open ones first, and a failed health read keeps the routes 
     assert.deepEqual(await page.locator('.gw-incident-list li').allTextContents(), [
       'provider-one / upstream-beta告警中 · 上游目录缺失 · 2026/12/20 16:00:00',
       'provider-one / upstream-alpha告警中 · 实际调用持续失败 · 15 / 20 次尝试失败（4 次发生于最终成功的请求） · 2026/12/20 16:00:00',
-      'provider-one / upstream-alpha已恢复 2026/12/20 17:00:00 · 实际调用持续失败 · 15 / 20 次尝试失败 · 2026/12/20 16:00:00',
     ])
   })
   await routesPage({ api: { 'GET /route-health': failure(500, 'synthetic health failure') } }, async ({ page, aliases }) => {
@@ -141,7 +140,7 @@ test('edited prices, capabilities, limits and reasoning levels are sent as overr
     for (const [name, value] of [
       ['输入价格', '1.25'], ['输出价格', '5'], ['缓存命中输入价格', '0.125'], ['缓存写入价格', '1.5'], ['音频输入价格', '3'], ['音频时长价格', '0.006'],
       ['长上下文阈值', '200000'], ['长上下文输入倍率', '2'], ['长上下文输出倍率', '1.5'], ['上下文窗口', '64000'],
-      ['Connect', '5'], ['切换线路前等待', '30'], ['最长总时长', '7200'],
+      ['连接超时', '5'], ['切换线路前等待', '30'], ['最长总时长', '7200'],
     ]) await field(name).fill(value)
     await field('文字对话').selectOption('unsupported')
     await field('图片输出').selectOption('supported')
@@ -267,7 +266,7 @@ test('provider rows show credentials, counts and the last sync failure', () => p
 }, async ({ page, rows }) => {
   assert.deepEqual(await rows(), [
     ['provider-one同步来源：team-a主线路', 'openaihttps://one.invalid/v1', '就绪sk-…one1', '3 / 2', '12/20 04:00下次 12/21 04:00', '模型同步编辑删除'],
-    ['provider-two无备注', 'openaihttps://one.invalid/v1', '待配置未配置', '3 / 2', `同步失败 12/20 04:00${'x'.repeat(159)}…下次 12/21 04:00`, '模型同步编辑删除'],
+    ['provider-two', 'openaihttps://one.invalid/v1', '待配置未配置', '3 / 2', `同步失败 12/20 04:00${'x'.repeat(159)}…下次 12/21 04:00`, '模型同步编辑删除'],
   ])
   assert.deepEqual(await page.locator('.summary-strip > div').allTextContents(), ['Provider 总数2', '已就绪1', '每日自动同步1', '同步失败1'])
 }))
@@ -290,7 +289,7 @@ test('creating and editing a provider sends only the fields that apply', () => p
   await page.getByRole('button', { name: '编辑' }).click()
   await field('备注').fill('changed')
   // A blank key means "keep the stored one", so it must not be sent.
-  assert.deepEqual((await sent('PATCH /providers/31', () => save.click())).body, {
+  assert.deepEqual((await sent('PATCH /providers/31', () => page.getByRole('button', { name: '保存更改', exact: true }).click())).body, {
     revision: 'provider-initial', name: 'provider-one', protocol: 'openai', base_url: 'https://one.invalid/v1', note: 'changed', auto_sync: true, model_owner: '',
   })
 }))
@@ -335,7 +334,7 @@ test('Escape closes only the topmost dialog', () => providersPage({
   await outside(page)
   assert.equal(await labelled(enable, '最大输出').inputValue(), '')
   await enable.getByRole('button', { name: '恢复上游默认' }).click()
-  const known = enable.locator('label', { hasText: '思考档位列表' }).locator('input')
+  const known = labelled(enable, '设置思考档位列表')
   await known.uncheck()
   await page.keyboard.press('Escape')
   assert.equal(await known.isChecked(), false)
@@ -472,7 +471,7 @@ test('enabling a model prefills documented prices and sends only what differs fr
     assert.match(await dialog.getByRole('alert').textContent(), /该别名已被 provider-one \/ upstream-alpha 使用/)
     assert.equal(await create.isDisabled(), true)
     await field('下游 model ID').fill('route-new')
-    await field('tools').selectOption('unsupported')
+    await field('工具调用').selectOption('unsupported')
     await field('最长总时长').fill('600')
     assert.deepEqual((await sent('POST /routes', () => create.click())).body, {
       ...UNCHANGED, provider_model_id: 42, route_alias: 'route-new', public_visible: false, cost_type: 'paid', input_price_nano: 1_250_000_000, output_price_nano: 10_000_000_000,

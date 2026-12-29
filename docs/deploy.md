@@ -24,7 +24,7 @@ docker compose build &&
   docker compose up -d
 ```
 
-`init` 只在空库执行一次。妥善保存终端显示的随机密码，使用 `admin` 登录后到 **Settings** 修改账号和密码。以后启动只需 `docker compose up -d`。遗忘密码时运行 `docker compose exec gateway /feathergate admin reset-password`，原有管理会话会失效。
+`init` 只在空库执行一次。妥善保存终端显示的随机密码，使用 `admin` 登录后到 **设置 → 账号设置** 修改账号和密码。以后启动只需 `docker compose up -d`。遗忘密码时运行 `docker compose exec gateway /feathergate admin reset-password`，原有管理会话会失效。
 
 | 对象 | 本机默认值 | 自有域名示例 |
 |---|---|---|
@@ -40,7 +40,9 @@ curl --cacert "$HOME/gateway-local.crt" -i https://127.0.0.1/v1/models
 
 ## Linux 二进制
 
-需要 Go 1.26 或更高版本、GCC 和 libc 开发文件、Bash、Python 3。仓库自带编译好的控制台。以下命令在 Linux 上构建并启动网关，数据放在用户目录。已有同平台二进制时可跳过构建。
+从 [GitHub Releases](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) 下载对应系统架构的压缩包和 `SHA256SUMS`，放在同一个空目录中。运行 `sha256sum --ignore-missing -c SHA256SUMS`，确认已下载的文件显示 `OK` 后解压，进入解压出的目录。使用预编译包时跳过下面第一行。
+
+自行编译需要 Go 1.26 或更高版本、GCC、libc 开发文件、Bash 和 Python 3。仓库自带编译好的控制台。新安装示例将数据放在用户目录。
 
 ```bash
 bash scripts/compile-linux.sh . build/feathergate

@@ -1,0 +1,159 @@
+.filter-expander { display: inline-flex; align-items: center; gap: 9px; }
+.filter-expander::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.filter-expander[aria-expanded=true]::before { transform: translateY(-2px) rotate(45deg); }
+
+/* Native controls keep their normal keyboard and validation behaviour. */
+.form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+}
+.field-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+  min-height: 21px;
+  overflow-wrap: anywhere;
+}
+.field-heading label {
+  display: block;
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-weight: 550;
+  color: var(--gw-ink-2);
+  cursor: pointer;
+}
+.field-heading .setting-help, .editor-form legend .setting-help {
+  margin-block: -5px;
+  vertical-align: middle;
+}
+.field-note { font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.form-field > :is(input, textarea, select) { min-width: 0; }
+.form-field--toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--gw-surface-2);
+}
+.form-field--toggle .field-heading { flex: 1; }
+.form-field--toggle:has(.field-note) { flex-wrap: wrap; }
+.form-field--toggle .field-note { flex-basis: 100%; }
+.form-field--toggle:has(:checked) { border-color: #b7e4cf; background: #f6fcf9; }
+.form-field--toggle > input[type=checkbox] {
+  appearance: none;
+  width: 38px;
+  min-height: 22px;
+  flex: none;
+  background: var(--gw-ink-3);
+  border: 0;
+  border-radius: 16px;
+  padding: 3px;
+  margin: 0;
+  cursor: pointer;
+}
+.form-field--toggle > input[type=checkbox]::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  content: '';
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.form-field--toggle > input[type=checkbox]:checked { background: var(--accent-dark); }
+.form-field--toggle > input[type=checkbox]:checked::before { transform: translateX(16px); }
+.form-field--toggle > input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.form-field--toggle > input[type=checkbox]:disabled { opacity: .6; cursor: default; }
+@media (forced-colors: active) {
+  .form-field--toggle > input[type=checkbox] { appearance: auto; }
+  .form-field--toggle > input[type=checkbox]::before { display: none; }
+}
+
+/* Keep both actions and the focused input in view, including on long editors. */
+.modal-panel:has(.editor-form) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100dvh - 64px);
+}
+.modal-panel:has(.editor-form) > .modal-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
+  padding: 20px 24px 24px;
+}
+.modal-header, .modal-footer { flex: none; }
+.modal-header h2 { overflow-wrap: anywhere; max-height: 18dvh; overflow: auto; }
+.modal-footer > .form-error { overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
+.modal-header .icon-button { flex: none; }
+.modal-footer { flex-wrap: wrap; }
+.modal-panel:has(.editor-form) .modal-header h2 { font-size: 17px; }
+.modal-panel:has(.editor-form) .modal-footer .button { min-height: 36px; }
+.editor-form, .editor-form fieldset.form-stack { grid-template-columns: minmax(0, 1fr); }
+.editor-form { gap: 20px; color: var(--gw-ink-2); font-size: 14px; }
+.editor-form > fieldset {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+.editor-form > fieldset > legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 15px;
+  line-height: 23px;
+  color: var(--ink);
+  font-weight: 650;
+}
+.editor-form > fieldset > legend::after {
+  content: '';
+  min-width: 8px;
+  flex: 1;
+  height: 1px;
+  margin-left: 8px;
+  background: var(--line);
+}
+.editor-form .form-grid { align-items: start; }
+.editor-form .form-grid > .form-field--toggle { align-self: end; min-height: 46px; }
+.editor-form :is(input:not([type=checkbox],[type=radio]), select) { min-height: 37px; }
+.editor-form :is(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 14px; }
+.editor-form :is(input,textarea)::placeholder { color: var(--gw-ink-3); }
+.editor-form .privacy-note { align-items: center; flex-wrap: wrap; }
+.editor-form .privacy-note strong { white-space: normal; }
+.editor-more { padding: 12px 16px; border-radius: 10px; background: var(--gw-surface-2); }
+.editor-more > summary { cursor: pointer; font-size: 14px; color: var(--accent-dark); font-weight: 600; }
+.editor-more[open] > summary { margin-bottom: 10px; }
+@media (max-width: 620px) {
+  .modal-panel:has(.editor-form) { max-height: 94dvh; }
+  .modal-panel:has(.editor-form) > .modal-body { padding: 16px; }
+  .editor-form .form-grid--four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
+  .editor-form > fieldset > legend { flex-wrap: wrap; }
+  .editor-form .field-heading .setting-help { margin-block: -7px; }
+  .modal-footer .button { white-space: normal; }
+}
+@media (max-width: 370px) {
+  .editor-form .form-grid--four { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 480px) {
+  .modal-panel:has(.editor-form) { display: block; overflow: auto; max-height: 95dvh; }
+  .modal-panel:has(.editor-form) > .modal-body { overflow: visible; }
+  .modal-panel:has(.editor-form) .modal-header { position: static; }
+}

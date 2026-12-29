@@ -31,7 +31,7 @@ const capabilities = computed(() => {
 </script>
 
 <template>
-  <tr :class="{ 'gw-row-disabled': !route.enabled }">
+  <tr :id="`route-${route.id}`" :class="{ 'gw-row-disabled': !route.enabled }">
     <td class="gw-req-cell gw-route-cell">
       <div class="gw-req-line"><strong :title="route.route_alias">{{ route.route_alias }}</strong></div>
       <small class="table-subline gw-req-line" :title="`${route.provider_name} · ${route.upstream_model}`"><span>{{ route.provider_name }}</span><span class="gw-sep">·</span><code>{{ route.upstream_model }}</code></small>

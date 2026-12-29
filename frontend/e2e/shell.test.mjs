@@ -38,10 +38,10 @@ test('signing in opens the page asked for, and signing out returns to the login 
     },
   }, async ({ page, sent }) => {
     const submit = page.getByRole('button', { name: '进入控制台' })
-    await page.getByLabel('管理员密码').fill('wrong')
+    await page.getByLabel('管理员密码', { exact: true }).fill('wrong')
     await sent('POST /auth/login', () => submit.click())
     await until(async () => assert.equal(await page.getByRole('alert').textContent(), 'invalid username or password'))
-    await page.getByLabel('管理员密码').fill('right')
+    await page.getByLabel('管理员密码', { exact: true }).fill('right')
     signedIn = true
     assert.deepEqual((await sent('POST /auth/login', () => submit.click())).body, { username: 'admin', password: 'right' })
     await page.getByRole('heading', { name: '下游 API Keys' }).waitFor()
@@ -69,7 +69,7 @@ test('every page opens from the navigation without a rendering error', () => ope
   assert.equal(await page.evaluate(() => window.location.hash), '#/dashboard')
   for (const [name, hash, heading] of [
     ['Providers', 'providers', '上游 Providers'], ['Routes / Models', 'routes', 'Routes / Models'], ['Model Groups', 'groups', 'Model Groups'], ['API Keys', 'keys', '下游 API Keys'],
-    ['API 探测', 'probe', 'API 探测'], ['Playground', 'playground', 'Playground'], ['请求日志', 'requests', '请求日志'], ['使用统计', 'usage', '使用统计'], ['Settings', 'settings', 'Settings'], ['Dashboard', 'dashboard', '网关概览'],
+    ['API 探测', 'probe', 'API 探测'], ['Playground', 'playground', 'Playground'], ['请求日志', 'requests', '请求日志'], ['使用统计', 'usage', '使用统计'], ['设置', 'settings', '设置'], ['Dashboard', 'dashboard', '网关概览'],
   ]) {
     await nav(name).click()
     await page.getByRole('heading', { name: heading, level: 1 }).waitFor()
@@ -100,11 +100,17 @@ test('the dashboard shows totals, shares, recent requests and what needs attenti
 }, async ({ page }) => {
   await page.locator('.gw-pages-attention').waitFor()
   assert.deepEqual(await page.locator('.metric-card').allTextContents(), [
-    '今日请求 · 2 次进行中120严格完成率 94.9% · 6 次未完整结束', 'Input tokens1,500,000今日累计', 'Output tokens90,000今日累计', '今日费用$4.2500003 笔成本未知',
+    '今日请求 · 2 次进行中120严格完成率 94.9% · 6 次未完整结束', '今日输入 Token1,500,000', '今日输出 Token90,000', '今日费用$4.2500003 次成功请求费用未知',
   ])
-  assert.deepEqual(await page.locator('.compact-stats > div').allTextContents(), ['Providers2', '启用 Routes3', 'Model Groups1', '下游 API Keys4'])
+  assert.deepEqual(await page.locator('.compact-stats > div').allTextContents(), ['供应商2', '已启用线路3', '已启用模型组1', '已启用密钥4'])
   assert.deepEqual(await page.locator('.bar-chart__item').allTextContents(), ['012-14', '012-15', '012-16', '012-17', '012-18', '6012-19', '12012-20'])
   assert.deepEqual(await page.locator('.bar-chart__track i').evaluateAll(bars => bars.map(bar => bar.style.height)), ['50%', '100%'])
+  const day = page.locator('.bar-chart__item').last()
+  await day.press('Enter')
+  assert.equal(await day.getAttribute('aria-pressed'), 'true')
+  assert.match(await page.locator('.day-summary').innerText(), /1,?200/)
+  await day.click()
+  assert.equal(await day.getAttribute('aria-pressed'), 'false')
   assert.deepEqual(await page.locator('.group-share-list > div').allTextContents(), ['general-chat75.0%', 'backup25.0%'])
   assert.deepEqual(await page.locator('.gw-pages-attention h2, .gw-pages-attention li').allTextContents(), [
     '需要关注 · 3 项', 'provider-one / upstream-alpha实际调用持续失败 · 12/20 16:00 · 15 / 20 次尝试失败', 'route-alpha冷却中至 19:00 · 上游鉴权失败', 'provider-onesynthetic catalog failure',
@@ -121,6 +127,18 @@ test('a low completion rate is marked, and a failed health read leaves the dashb
   await until(() => assert.ok(requests.some(request => request.path === '/route-health')))
   assert.equal(await page.locator('.form-error').count(), 0)
   assert.equal(await page.locator('.gw-pages-attention').count(), 0)
+  await page.locator('.attention-warning').filter({ hasText: /线路健康/ }).waitFor()
+}))
+
+test('a malformed health report warns without resurrecting potentially acknowledged sync failures', () => open({
+  api: {
+    'GET /route-health': () => ({ body: { items: [], alerts: {} } }),
+    'GET /providers': list(provider({ last_sync_error: 'catalog offline' })),
+  },
+}, async ({ page }) => {
+  await page.locator('.attention-warning').waitFor()
+  assert.equal(await page.locator('.gw-pages-attention').count(), 0)
+  assert.doesNotMatch(await page.locator('main').innerText(), /catalog offline/)
 }))
 
 test('running across midnight links to all live requests without polling the dashboard', () => {
@@ -333,7 +351,7 @@ test('on a phone, tables become labelled cards, nothing overflows and the menu c
     })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   }
-  await cards(['时间', 'Key / 模型', '实际 Route', '结果', '耗时 / TTFT', 'Tokens 入 / 出', 'Fallback', '思考强度', '详情'])
+  await cards(['时间', 'Key / 模型', '实际 Route', '结果', '耗时 / TTFT', 'Tokens 入 / 出', '重试', '思考强度', '详情'])
   const sidebar = page.locator('.sidebar')
   assert.doesNotMatch(await sidebar.getAttribute('class'), /sidebar--open/)
   await page.getByRole('button', { name: '打开导航' }).click()
@@ -380,7 +398,7 @@ test('new dashboard data cancels the previous pending attention report', async (
     'GET /route-health': () => ++reads === 1 ? gate.promise : { body: { items: [], alerts: [alert()] } },
   } }, async ({ page, requests, sent }) => {
     await until(() => assert.equal(reads, 1))
-    const aborted = page.waitForEvent('requestfailed', request => request.url().endsWith('/route-health'))
+    const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/admin/api/route-health')
     try {
       await sent('GET /dashboard', () => page.getByRole('button', { name: '刷新数据' }).click())
       assert.match((await aborted).failure().errorText, /ABORTED/)

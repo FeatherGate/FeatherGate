@@ -10,6 +10,7 @@ export interface Attachment {
 }
 
 const imageTypes: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+export const chatAudioLimitMiB = 12
 const chatAudioTypes: Record<string, string> = { wav: 'audio/wav', mp3: 'audio/mpeg' }
 const transcriptionTypes: Record<string, string> = {
   ...chatAudioTypes, m4a: 'audio/mp4', mp4: 'audio/mp4', mpeg: 'audio/mpeg', mpga: 'audio/mpeg', webm: 'audio/webm', ogg: 'audio/ogg', flac: 'audio/flac',
@@ -20,7 +21,7 @@ export function openAttachment(kind: 'image' | 'audio', file: File, api: Playgro
   const transcribing = api === 'transcriptions'
   const [types, limit, formats] = kind === 'image'
     ? [imageTypes, 5, 'imageOnly'] as const
-    : transcribing ? [transcriptionTypes, 16, 'transcriptionOnly'] as const : [chatAudioTypes, 12, 'audioOnly'] as const
+    : transcribing ? [transcriptionTypes, 16, 'transcriptionOnly'] as const : [chatAudioTypes, chatAudioLimitMiB, 'audioOnly'] as const
   const format = file.name.toLowerCase().split('.').pop() ?? ''
   if (!Object.hasOwn(types, format)) throw localizedError(() => t(formats))
   if (file.size > limit * 1024 * 1024) throw localizedError(() => t(kind === 'image' ? 'imageLimit' : 'audioLimit', { limit }))

@@ -7,6 +7,16 @@ import * as trace from './reasoningTrace.ts'
 
 import { compilePage as component } from './test/setup.mjs'
 
+// The SSR harness stubs child components. Verify the prop sent to the
+// on-demand explanation separately from the always visible trace.
+function helpText(view, props) {
+  const render = view.setup(props, { expose() {} })
+  const visit = node => node?.type?.file === './components/SettingHelp.vue'
+    ? [node.props.text]
+    : Array.isArray(node?.children) ? node.children.flatMap(visit) : []
+  return visit(render({}, [])).join('\n')
+}
+
 const requestEvidence = {
   version: 1, received_effort: 'low', policy_mode: 'force', policy_scope: 'model', policy_effort: 'max', effective_effort: 'max',
 }
@@ -58,8 +68,10 @@ test('the trace follows the attempt that produced the answer, and an uncaptured 
 test('the request detail separates the request, the key policy and the value sent', async () => {
   const view = await component('./components/RequestReasoning.vue')
   const html = props => renderToString(Vue.createSSRApp(view, { attempts: [], ...props }))
-  const forced = await html({ reasoning: { ...requestEvidence, received_parameters: { reasoning_effort: 'low' } }, attempts: traces(attempt({})) })
-  for (const part of [/<dt>下游请求<\/dt><dd>low</, /是：max（模型设置）/, /<dt>发送上游<\/dt><dd>max</, /无（原样发送）/, /reasoning_effort = &quot;low&quot;/, /不代表上游内部执行强度/]) assert.match(forced, part)
+  const evidence = { reasoning: { ...requestEvidence, received_parameters: { reasoning_effort: 'low' } }, attempts: traces(attempt({})) }
+  const forced = await html(evidence)
+  assert.match(helpText(view, evidence), /不代表上游内部执行强度/)
+  for (const part of [/<dt>下游请求<\/dt><dd>low</, /是：max（模型设置）/, /<dt>发送上游<\/dt><dd>max</, /无（原样发送）/, /reasoning_effort = &quot;low&quot;/]) assert.match(forced, part)
   assert.match(await html({ reasoning: { ...requestEvidence, policy_mode: 'follow', received_effort: '' } }), /未指定.*否（跟随下游）.*未记录/s)
   const historical = await html({})
   assert.match(historical, /历史未记录/)
@@ -90,7 +102,7 @@ test('attempts render actual protocol parameters separately from mapped effort a
   assert.match(html, /includeThoughts = false/)
   assert.match(html, /output_config\.effort = &quot;max&quot;/)
   assert.match(html, /reasoning_effort = &quot;xhigh&quot;/)
-  assert.match(html, /不代表上游内部执行强度/)
+  assert.match(helpText(view, { attempts }), /不代表上游内部执行强度/)
   assert.doesNotMatch(html, /synthetic-must-not-render/)
   assert.doesNotMatch(html, /上游已执行/)
 })

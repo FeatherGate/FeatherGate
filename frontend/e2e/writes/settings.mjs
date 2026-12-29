@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NOW } from '../admin.fixture.mjs'
-import { labelled, sentBy, until } from '../harness.mjs'
+import { sentBy, until } from '../harness.mjs'
 import { conflict, CUT_OFF, failure, gate, SETTINGS, withWriteConsole } from './fixture.mjs'
 
 const settingsPage = (routes, body) => withWriteConsole({ hash: '#/settings', now: NOW, routes: { 'GET /settings': () => ({ body: SETTINGS }), ...routes } }, async ({ page, requests, settled }) => {
   const content = page.locator('.settings-content')
   await body({
-    page, content, settled, requests, field: name => labelled(content, name), sent: (match, action) => sentBy(requests, match, action), alert: () => content.getByRole('alert').textContent(),
+    page, content, settled, requests, field: name => content.getByLabel(name, { exact: true }), sent: (match, action) => sentBy(requests, match, action), alert: () => content.getByRole('alert').textContent(),
     section: name => page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name }).click(), save: content.getByRole('button', { name: /^保存/ }),
   })
 })
@@ -27,7 +27,7 @@ test('settings cannot be saved until they were read, and can be read again', asy
       }
       broken = false
       await sent('GET /settings', () => content.getByRole('button', { name: '重试' }).click())
-      await until(async () => assert.equal(await field('请求元数据保留天数').inputValue(), '180'))
+      await until(async () => assert.equal(await field('日志保留天数').inputValue(), '180'))
     })
   }
 })
@@ -44,7 +44,7 @@ test('settings are not read again while they are saved, so a form never mixes bo
       return { body: stored }
     },
   }, async ({ content, field, sent, save }) => {
-    await field('Connect').fill('12')
+    await field('连接超时').fill('12')
     await sent('PATCH /settings', () => save.click())
     const again = content.getByRole('button', { name: '放弃未保存的改动并重新读取' })
     await again.waitFor()
@@ -54,23 +54,23 @@ test('settings are not read again while they are saved, so a form never mixes bo
     slow.open()
     await content.locator('.success-banner').waitFor()
     const { body } = await sent('PATCH /settings', () => save.click())
-    assert.deepEqual([body.revision, body.timeouts.connect, await field('Connect').inputValue()], ['s-2', 12, '12'])
+    assert.deepEqual([body.revision, body.timeouts.connect, await field('连接超时').inputValue()], ['s-2', 12, '12'])
   })
 })
 
 test('a save whose answer is lost claims nothing and keeps the drafts of both sections', () => settingsPage({ 'PATCH /settings': () => CUT_OFF }, async ({ content, field, sent, section, save, alert }) => {
-  await field('Connect').fill('12')
+  await field('连接超时').fill('12')
   await section('日志保留')
-  await field('请求元数据保留天数').fill('30')
+  await field('日志保留天数').fill('30')
   await sent('PATCH /settings', () => save.click())
   await until(async () => assert.match(await alert(), /^无法确认设置是否已保存，你的改动仍保留在下方/))
   assert.equal(await content.locator('.success-banner').count(), 0)
-  assert.equal(await field('请求元数据保留天数').inputValue(), '30')
+  assert.equal(await field('日志保留天数').inputValue(), '30')
   assert.equal(await content.locator('.inline-warning').textContent(), '立即清理按服务器已保存的保留天数执行。请先核对保存结果。')
   await section('网关设置')
-  assert.equal(await field('Connect').inputValue(), '12')
+  assert.equal(await field('连接超时').inputValue(), '12')
   await sent('GET /settings', () => content.getByRole('button', { name: '放弃未保存的改动并重新读取' }).click())
-  await until(async () => assert.equal(await field('Connect').inputValue(), '8'))
+  await until(async () => assert.equal(await field('连接超时').inputValue(), '8'))
 }))
 
 test('a late gateway save leaves the retention draft unsaved and cleanup uses the stored days', () => {
@@ -86,8 +86,8 @@ test('a late gateway save leaves the retention draft unsaved and cleanup uses th
   }, async ({ content, field, sent, section, save }) => {
     const banner = content.locator('.success-banner')
     const warning = content.locator('.inline-warning')
-    const days = field('请求元数据保留天数')
-    await field('Connect').fill('12')
+    const days = field('日志保留天数')
+    await field('连接超时').fill('12')
     await section('日志保留')
     assert.equal(await warning.count(), 0)
     await days.fill('53')
@@ -122,7 +122,7 @@ test('cleanup warns while a submitted retention change is pending even if the dr
     'PATCH /settings': async () => { await pending.passed; return { body: { ...SETTINGS, revision: 's-2', retention: { metadata_days: 1 } } } },
   }, async ({ content, field, section, sent, save, settled }) => {
     await section('日志保留')
-    const days = field('请求元数据保留天数')
+    const days = field('日志保留天数')
     await days.fill('1')
     try {
       await sent('PATCH /settings', () => save.click())
@@ -139,17 +139,23 @@ test('cleanup warns while a submitted retention change is pending even if the dr
 test('settings do not depend on the system status, whose refresh keeps a draft', () => {
   let broken = true
   return settingsPage({ 'GET /system/status': () => broken ? failure : { body: { version: 'v-read-again' } } }, async ({ page, content, field, section, alert, sent }) => {
-    await until(async () => assert.equal(await field('Connect').inputValue(), '8'))
+    await until(async () => assert.equal(await field('连接超时').inputValue(), '8'))
     assert.equal(await content.getByRole('alert').count(), 0)
-    await field('Connect').fill('12')
+    await field('连接超时').fill('12')
     await section('系统状态')
     assert.equal(await alert(), 'synthetic failure')
     broken = false
     await sent('GET /system/status', () => page.getByRole('button', { name: '刷新' }).click())
     await content.getByText('v-read-again', { exact: true }).waitFor()
     assert.equal(await content.getByRole('alert').count(), 0)
+    assert.doesNotMatch(await content.innerText(), /NaN/)
+    broken = true
+    await sent('GET /system/status', () => page.getByRole('button', { name: '刷新' }).click())
+    await content.getByText('刷新失败，以下是上次读取的状态。').waitFor()
+    assert.equal(await content.locator('.live-dot').count(), 0)
+    assert.match(await content.innerText(), /v-read-again/)
     await section('网关设置')
-    assert.equal(await field('Connect').inputValue(), '12')
+    assert.equal(await field('连接超时').inputValue(), '12')
   })
 })
 
@@ -165,23 +171,23 @@ test('each settings section saves only itself on the latest revision, and a conf
       return { body: stored }
     },
   }, async ({ content, field, sent, section, save, alert }) => {
-    await field('Connect').fill('12')
+    await field('连接超时').fill('12')
     await section('日志保留')
-    await field('请求元数据保留天数').fill('30')
+    await field('日志保留天数').fill('30')
     await sent('PATCH /settings', () => save.click())
     await content.locator('.success-banner').waitFor()
     await section('网关设置')
-    assert.equal(await field('Connect').inputValue(), '12')
+    assert.equal(await field('连接超时').inputValue(), '12')
     assert.equal((await sent('PATCH /settings', () => save.click())).body.revision, 's-2')
     await content.locator('.success-banner').waitFor()
     assert.deepEqual(patched, [{ retention: { metadata_days: 30 } }, { timeouts: { ...SETTINGS.timeouts, connect: 12 }, allow_private_upstreams: false }])
     stored = { ...stored, revision: 's-9', timeouts: { ...stored.timeouts, connect: 20 } }
-    await field('Connect').fill('15')
+    await field('连接超时').fill('15')
     await sent('PATCH /settings', () => save.click())
     await until(async () => assert.match(await alert(), /已被其他操作修改，没有保存/))
-    assert.equal(await field('Connect').inputValue(), '15')
+    assert.equal(await field('连接超时').inputValue(), '15')
     await sent('GET /settings', () => content.getByRole('button', { name: '放弃未保存的改动并重新读取' }).click())
-    await until(async () => assert.equal(await field('Connect').inputValue(), '20'))
+    await until(async () => assert.equal(await field('连接超时').inputValue(), '20'))
     assert.equal(await content.getByRole('alert').count(), 0)
     assert.equal((await sent('PATCH /settings', () => save.click())).body.revision, 's-9')
   })
@@ -195,8 +201,8 @@ test('an import applies the very file whose differences were shown', () => {
     'POST /config/import/preview': async ({ body: { name } }) => { if (name === 'D' && dRefused) return failure; if (name === 'A') await slow.passed; return difference(name) },
     'POST /config/import/apply': async () => { await applying?.passed; return changed ? { status: 409, body: { error: { message: 'preview again', code: 'config_changed' } } } : { body: { ok: true } } },
   }, async ({ page, content, section, sent, settled, alert, field }) => {
-    await until(async () => assert.equal(await field('Connect').inputValue(), '8'))
-    await field('Connect').fill('12')
+    await until(async () => assert.equal(await field('连接超时').inputValue(), '8'))
+    await field('连接超时').fill('12')
     await section('配置导入')
     const choose = name => page.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name })) })
     const compare = page.getByRole('button', { name: '生成差异预览' })
@@ -240,6 +246,6 @@ test('an import applies the very file whose differences were shown', () => {
     assert.deepEqual(await apply(), { revision: 'preview-C', config: { name: 'C' }, decisions: {} })
     await until(async () => assert.match(await content.locator('.success-banner').textContent(), /^「C\.json」已/))
     await section('网关设置')
-    assert.equal(await field('Connect').inputValue(), '12') // a draft outlives the import
+    assert.equal(await field('连接超时').inputValue(), '12') // a draft outlives the import
   })
 })

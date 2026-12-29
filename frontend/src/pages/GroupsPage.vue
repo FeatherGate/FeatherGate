@@ -3,6 +3,8 @@ import { groupText as t } from '../i18n/messages/groups.ts'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, jsonBody } from '../api.ts'
 import { revisionHeaders } from '../revisionHeaders.ts'
+import FormField from '../components/FormField.vue'
+import SettingHelp from '../components/SettingHelp.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import PageErrors from '../components/PageErrors.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -115,6 +117,7 @@ onMounted(() => load())
           <div><p class="eyebrow">PUBLIC MODEL ID</p><h2>{{ group.name }}</h2></div>
           <StatusPill :value="group.enabled" />
         </header>
+        <p v-if="group.public_visible === false" class="inline-warning">{{ t('hidden') }}</p>
         <p v-if="capabilityWarning(group)" class="inline-warning">{{ t('capabilityWarning') }}</p>
         <ol class="route-order">
           <li v-for="(route, index) in group.routes" :key="route.id">
@@ -126,18 +129,60 @@ onMounted(() => load())
           </li>
           <li v-if="!group.routes.length" class="empty-route">{{ t('emptyRoutes') }}</li>
         </ol>
-        <footer><button class="text-button" type="button" :disabled="locked(group.id)" @click="suggest(group)">{{ t('suggest') }}</button><span /><a class="text-button" :href="`#/playground?group=${group.id}`">{{ t('test') }}</a><button class="text-button" type="button" :disabled="locked(group.id)" @click="openEdit(group)">{{ t('edit') }}</button><button class="text-button text-button--danger" type="button" :disabled="locked(group.id)" @click="remove(group)">{{ t('remove') }}</button></footer>
+        <footer>
+          <div class="order-action">
+            <button class="text-button" type="button" :disabled="locked(group.id)" @click="suggest(group)">{{ t('suggest') }}</button>
+            <SettingHelp :label="t('initialOrder')" :text="t('orderHelp')" />
+          </div>
+          <span />
+          <a class="text-button" :href="`#/playground?group=${group.id}`">{{ t('test') }}</a>
+          <button class="text-button" type="button" :disabled="locked(group.id)" @click="openEdit(group)">{{ t('edit') }}</button>
+          <button class="text-button text-button--danger" type="button" :disabled="locked(group.id)" @click="remove(group)">{{ t('remove') }}</button>
+        </footer>
       </article>
       <article v-if="!loading && !loadError && !groups.length" class="panel empty-panel"><strong>{{ t('empty') }}</strong><p>{{ t('emptyHint') }}</p><button class="button button--primary" type="button" @click="openCreate">{{ t('createFirst') }}</button></article>
     </div>
 
     <ModalDialog v-if="editing" wide :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="editing.record ? t('editTitle', { name: editing.record.name }) : t('create')" @close="close">
-      <form id="group-form" class="form-stack" @submit.prevent="save">
-        <div class="form-grid"><label>{{ t('modelId') }}<input v-model.trim="form.name" required spellcheck="false" placeholder="general-chat" /></label><label class="toggle-row toggle-row--compact"><input v-model="form.enabled" type="checkbox" /><span><strong>{{ t('enable') }}</strong><small>{{ t('disabledHint') }}</small></span></label></div>
-        <fieldset><legend>{{ t('select') }}</legend><div class="selection-list"><label v-for="route in routes" :key="route.id"><input v-model="form.route_ids" type="checkbox" :value="route.id" /><span><strong>{{ route.route_alias }}</strong><small>{{ route.provider_name }} · {{ route.upstream_model }}</small></span><StatusPill :value="route.cost_type" /></label></div></fieldset>
-        <div v-if="form.route_ids.length" class="selected-order"><p>{{ t('initialOrder') }}</p><ol><li v-for="id in form.route_ids" :key="id">{{ routeMap.get(id)?.route_alias ?? id }}</li></ol><small>{{ t('moveHint') }}</small></div>
+      <form id="group-form" class="form-stack editor-form" @submit.prevent="save">
+        <fieldset class="form-stack">
+          <legend>{{ t('basic') }}</legend>
+          <div class="form-grid">
+            <FormField :label="t('modelId')" :help="t('modelHelp')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.name" required spellcheck="false" placeholder="general-chat" />
+            </FormField>
+            <FormField toggle :label="t('enable')" :help="t('disabledHint')" v-slot="control">
+              <input v-bind="control" v-model="form.enabled" type="checkbox" />
+            </FormField>
+          </div>
+          <p v-if="editing.record?.public_visible === false" class="inline-warning">{{ t('hidden') }}</p>
+          <p v-else-if="editing.record && editing.record.name !== form.name" class="inline-warning">{{ t('renamed') }}</p>
+        </fieldset>
+        <fieldset class="form-stack">
+          <legend>{{ t('select') }} <SettingHelp :label="t('select')" :text="t('selectHelp')" /></legend>
+          <div class="selection-list">
+            <label v-for="route in routes" :key="route.id">
+              <input v-model="form.route_ids" type="checkbox" :value="route.id" />
+              <span><strong>{{ route.route_alias }}</strong><small>{{ route.provider_name }} · {{ route.upstream_model }}</small></span>
+              <StatusPill :value="route.cost_type" />
+            </label>
+            <p v-if="!routes.length && !loading && !loadError" class="empty-text">{{ t('noRoutes') }}</p>
+          </div>
+          <div v-if="form.route_ids.length" class="selected-order">
+            <p>{{ t('initialOrder') }}</p>
+            <ol><li v-for="id in form.route_ids" :key="id">{{ routeMap.get(id)?.route_alias ?? id }}</li></ol>
+          </div>
+          <p v-else-if="routes.length" class="empty-text">{{ t('noSelection') }}</p>
+        </fieldset>
       </form>
       <template #footer><button class="button button--quiet" type="button" @click="close">{{ t('cancel') }}</button><button class="button button--primary" form="group-form" :disabled="editing.saving">{{ editing.saving ? t('saving') : t('save') }}</button></template>
     </ModalDialog>
   </div>
 </template>
+
+<style scoped>
+.group-card > footer { flex-wrap: wrap; }
+.order-action { display: flex; align-items: center; }
+.group-card > footer .order-action .text-button { color: var(--accent-dark); font-weight: 600; }
+.group-card h2, .route-order li > div, .selection-list span, .selected-order li { overflow-wrap: anywhere; }
+</style>

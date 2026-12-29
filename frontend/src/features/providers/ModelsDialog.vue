@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { providerText as t } from '../../i18n/messages/providers.ts'
+import FormField from '../../components/FormField.vue'
 import ModalDialog from '../../components/ModalDialog.vue'
+import SettingHelp from '../../components/SettingHelp.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TableWrap from '../../components/TableWrap.vue'
 import { formatDate, formatNumber } from '../../format.ts'
@@ -33,16 +35,24 @@ function formatTokenCount(value?: number | null) {
       <span :title="shownProvider.last_sync_error">{{ shortened(syncError(shownProvider)) }}</span>
       <small>{{ t('previousSync') }}</small>
     </div>
+    <div class="catalog-toolbar">
+      <div class="catalog-help">
+        <strong>{{ t('syncHelp') }}</strong>
+        <SettingHelp :label="t('syncRules')" :text="t('syncRulesHelp')" />
+      </div>
+      <button class="button button--secondary" type="button" :disabled="modelLoading || running.size > 0" @click="emit('cleanup', shownProvider)">{{ t('batch') }}</button>
+    </div>
     <p v-if="shownProvider.model_owner" class="muted">{{ t('owner') }}<strong>{{ shownProvider.model_owner }}</strong>{{ t('sourceOnly') }}</p>
-    <p class="muted">{{ t('syncHelp') }}</p>
-    <p class="muted">{{ t('disableHelp') }}</p>
-    <button class="button button--secondary" type="button" :disabled="modelLoading || running.size > 0" @click="emit('cleanup', shownProvider)">{{ t('batch') }}</button>
+    <p v-if="models.some(model => model.route)" class="inline-warning">{{ t('disableHelp') }}</p>
     <div v-if="modelError" class="page-error"><p class="form-error" role="alert">{{ modelError }}</p><button class="button button--small button--secondary" type="button" :disabled="modelLoading || busy(shownProvider.id)" @click="loadModels()">{{ t('reload') }}</button></div>
     <p v-if="modelNotice || enabledNotice" class="inline-warning" role="status">{{ modelNotice || enabledNotice }}</p>
-    <form class="form-stack" autocomplete="off" @submit.prevent="addManualModel">
-      <label>{{ t('manualName') }}<input v-model.trim="manualModel" required spellcheck="false" :placeholder="t('manualHint')" /></label>
+    <form class="form-stack editor-form manual-model" autocomplete="off" @submit.prevent="addManualModel">
+      <FormField :label="t('manualName')" :help="t('manualHint')" v-slot="control">
+        <input v-bind="control" v-model.trim="manualModel" required spellcheck="false" :placeholder="t('modelExample')" />
+      </FormField>
       <button class="button button--secondary" type="submit" :disabled="busy(shownProvider.id)">{{ running.get(shownProvider.id) === 'add' ? t('adding') : t('addManual') }}</button>
     </form>
+    <p v-if="manualModel && models.some(model => model.upstream_model === manualModel && model.source === 'discovered')" class="inline-warning" role="status">{{ t('manualTakeover') }}</p>
     <div v-if="models.length" class="model-search">
       <input v-model.trim="modelSearch" class="search-input" type="search" spellcheck="false" :placeholder="t('search')" :aria-label="t('search')">
       <span class="muted">{{ modelSearch ? t('matches', { shown: shownModels.length, total: models.length }) : t('count', { total: models.length }) }}</span>
@@ -79,7 +89,14 @@ function formatTokenCount(value?: number | null) {
 </template>
 
 <style scoped>
+.catalog-toolbar, .catalog-help { display: flex; align-items: center; gap: 6px; }
+.catalog-toolbar { flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 14px; }
+.catalog-toolbar .button { white-space: normal; }
+.manual-model { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin: 16px 0; }
+@media (max-width: 600px) {
+  .manual-model { grid-template-columns: minmax(0, 1fr); }
+}
 .model-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 20px 0 10px; }
-.model-search .search-input { flex: 0 1 320px; width: auto; }
+.model-search .search-input { flex: 0 1 320px; width: auto; min-width: 0; }
 .model-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; white-space: nowrap; }
 </style>

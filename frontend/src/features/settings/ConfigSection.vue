@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { settingsText as t } from '../../i18n/messages/settings.ts'
 import { running } from '../../providerWork'
+import SettingsIcon from './SettingsIcon.vue'
+import SettingHelp from '../../components/SettingHelp.vue'
 import ImportSettingsDiff from './ImportSettingsDiff.vue'
 import type { ConfigTransfer } from './transfer.ts'
 
@@ -10,16 +12,17 @@ const { importFile, preview, previewing, decisions, exportConfig, selectImport, 
 
 <template>
   <section class="panel settings-section">
-    <header><p class="eyebrow">Portable config</p><h2>{{ t('transferTitle') }}</h2><p>{{ t('transferHelp') }}</p></header>
+    <h2><SettingsIcon name="config" />{{ t('transferTitle') }}</h2>
+    <p>{{ t('transferHelp') }}</p>
     <div class="config-columns">
       <div class="config-card">
-        <strong>{{ t('exportJSON') }}</strong>
-        <p>{{ t('exportHelp') }}</p>
+        <h3><SettingsIcon name="export" />{{ t('exportJSON') }}<SettingHelp :label="t('exportJSON')" :text="t('exportHelp')" /></h3>
+        <p>{{ t('exportSummary') }}</p>
         <button class="button button--secondary" type="button" @click="exportConfig">{{ t('download') }}</button>
       </div>
       <div class="config-card">
-        <strong>{{ t('importJSON') }}</strong>
-        <p>{{ t('importHelp') }}</p>
+        <h3><SettingsIcon name="import" />{{ t('importJSON') }}<SettingHelp :label="t('importJSON')" :text="t('importHelp')" /></h3>
+        <p>{{ t('importSummary') }}</p>
         <label class="file-button">{{ t('chooseFile') }}<input type="file" accept="application/json,.json" @change="selectImport" /></label>
         <small v-if="importFile">{{ t('selected', { file: importFile.name }) }}</small>
         <button class="button button--primary" type="button" :disabled="!importFile || previewing" @click="previewImport">{{ previewing ? t('previewing') : t('preview') }}</button>
@@ -27,7 +30,7 @@ const { importFile, preview, previewing, decisions, exportConfig, selectImport, 
     </div>
     <div v-if="preview" class="import-preview">
       <header>
-        <div><p class="eyebrow">Diff preview</p><h3>{{ t('changes') }}</h3></div>
+        <h3>{{ t('changes') }}</h3>
         <span>{{ t('counts', { added: preview.additions.length, modified: preview.modifications.length, conflicts: preview.conflicts.length }) }}<template v-if="preview.settings.length"> · {{ t('settingsCount', { count: preview.settings.length }) }}</template></span>
       </header>
       <ImportSettingsDiff :changes="preview.settings" />

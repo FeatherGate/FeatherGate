@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NOW } from './admin.fixture.mjs'
-import { labelled, sentBy, until } from './harness.mjs'
+import { sentBy, until } from './harness.mjs'
 import { conflict, failure, gate, SETTINGS, withWriteConsole } from './writes/fixture.mjs'
 
 const MiB = 1024 * 1024
@@ -30,7 +30,7 @@ function open(routes, check, width = 1440) {
     },
   }, async ({ page, requests, settled }) => {
     const content = page.locator('.settings-content')
-    await labelled(content, 'Connect').waitFor()
+    await content.getByLabel('连接超时', { exact: true }).waitFor()
     await settled()
     await check({
       page, content, requests, settled,
@@ -121,7 +121,7 @@ test('retention omits the memory draft and a conflicting gateway save preserves 
   }, async ({ content, input, section, save, requests, settled }) => {
     await input.fill('512')
     await section('日志保留')
-    await labelled(content, '请求元数据保留天数').fill('29')
+    await content.getByLabel('日志保留天数', { exact: true }).fill('29')
     const retention = await sentBy(requests, 'PATCH /settings', () => button(content, '保存保留策略').click())
     assert.deepEqual(retention.body, { revision: 's-1', retention: { metadata_days: 29 } })
     await settled()
@@ -304,7 +304,9 @@ for (const width of [1440, 390]) {
       await summary.locator('summary').click()
       assert.match(await summary.innerText(), /单请求内存上限\s+320 MiB/)
       assert.match(await summary.innerText(), /排队触发的 GC\s+2/)
-      assert.match(await summary.innerText(), /生图.*48 MiB.*413/)
+      await button(summary, '了解单请求内存上限').click()
+      assert.match(await page.getByRole('tooltip').innerText(), /生图.*48 MiB.*413/)
+      await page.keyboard.press('Escape')
       await fits(page)
       await english(page)
       assert.match(await controls.innerText(), /Memory limit/)
@@ -328,7 +330,9 @@ for (const width of [1440, 390]) {
       assert.match(await details.innerText(), /Queue-triggered GC\s+2/)
       assert.match(await details.innerText(), /Peak queue length\s+17/)
       assert.match(await details.innerText(), /Requests over the limit\s+3/)
-      assert.match(await details.innerText(), /Image generation.*48 MiB.*413/)
+      await button(details, 'About Per-request limit').click()
+      assert.match(await page.getByRole('tooltip').innerText(), /Image generation.*48 MiB.*413/)
+      await page.keyboard.press('Escape')
       await fits(page)
     }, width)
   })

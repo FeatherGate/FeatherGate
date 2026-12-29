@@ -369,7 +369,7 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, routeHealthSchema); err != nil {
+	if _, err := tx.ExecContext(ctx, routeHealthSchema+probeSchema); err != nil {
 		return fmt.Errorf("route health schema: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, schemaRequestTelemetry); err != nil {

@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS route_health_incidents (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_route_health_incidents_open
   ON route_health_incidents(route_id,kind) WHERE closed_at IS NULL;
-`
+` + healthAcknowledgementSchema
 
 const (
 	routeHealthWindow       = 15 * time.Minute
@@ -79,25 +79,28 @@ type routeHealthItem struct {
 }
 
 type routeHealthAlert struct {
-	ID                     int64      `json:"id"`
-	RouteID                int64      `json:"route_id"`
-	ProviderName           string     `json:"provider_name"`
-	UpstreamModel          string     `json:"upstream_model"`
-	Kind                   string     `json:"kind"`
-	OpenedAt               time.Time  `json:"opened_at"`
-	ClosedAt               *time.Time `json:"closed_at"`
-	RecoveredAt            *time.Time `json:"recovered_at"`
-	CloseReason            string     `json:"close_reason"`
-	MissingStreak          int        `json:"missing_streak"`
-	Attempts               int        `json:"attempts"`
-	Failures               int        `json:"failures"`
-	Timeouts               int        `json:"timeouts"`
-	FallbackHiddenFailures int        `json:"fallback_hidden_failures"`
+	Probe                  *healthProbeInfo `json:"probe,omitempty"`
+	ID                     int64            `json:"id"`
+	AckToken               string           `json:"ack_token"`
+	RouteID                int64            `json:"route_id"`
+	ProviderName           string           `json:"provider_name"`
+	UpstreamModel          string           `json:"upstream_model"`
+	Kind                   string           `json:"kind"`
+	OpenedAt               time.Time        `json:"opened_at"`
+	ClosedAt               *time.Time       `json:"closed_at"`
+	RecoveredAt            *time.Time       `json:"recovered_at"`
+	CloseReason            string           `json:"close_reason"`
+	MissingStreak          int              `json:"missing_streak"`
+	Attempts               int              `json:"attempts"`
+	Failures               int              `json:"failures"`
+	Timeouts               int              `json:"timeouts"`
+	FallbackHiddenFailures int              `json:"fallback_hidden_failures"`
 }
 
 type routeHealthResponse struct {
-	Items  []routeHealthItem  `json:"items"`
-	Alerts []routeHealthAlert `json:"alerts"`
+	Items          []routeHealthItem     `json:"items"`
+	Alerts         []routeHealthAlert    `json:"alerts"`
+	ProviderAlerts []providerHealthAlert `json:"provider_alerts"`
 }
 
 type routeHealthAttemptOutcome uint8
@@ -145,11 +148,45 @@ func classifyRouteHealthAttempt(attempt AttemptLog) routeHealthAttemptOutcome {
 
 type routeHealthSample struct {
 	routeHealthCounts
-	requests         int
-	failedRequests   int
-	lastAttemptAt    int64
-	lastFailureAt    int64
-	cleanSuccessesAt []int64
+	requests       int
+	failedRequests int
+	lastAttemptAt  int64
+	lastFailureAt  int64
+	votes          []routeHealthVote
+}
+
+type routeHealthVote struct {
+	routeHealthCounts
+	startedAt, observedAt int64
+}
+
+func (sample *routeHealthSample) count(vote routeHealthVote) {
+	sample.Attempts += vote.Attempts
+	sample.Successes += vote.Successes
+	sample.Failures += vote.Failures
+	sample.Timeouts += vote.Timeouts
+	sample.FallbackHiddenFailures += vote.FallbackHiddenFailures
+	sample.requests++
+	sample.lastAttemptAt = max(sample.lastAttemptAt, vote.observedAt)
+	if vote.Failures > 0 {
+		sample.failedRequests++
+		sample.lastFailureAt = max(sample.lastFailureAt, vote.observedAt)
+	}
+}
+
+// Keep the full window for route status. Only independent requests started
+// after acknowledgement or recovery may qualify a new incident.
+func (sample *routeHealthSample) after(cutoff int64) routeHealthSample {
+	if cutoff == 0 {
+		return *sample
+	}
+	var recent routeHealthSample
+	for _, vote := range sample.votes {
+		if vote.startedAt > cutoff {
+			recent.count(vote)
+		}
+	}
+	return recent
 }
 
 // The API reports attempts, but each request contributes at most one vote
@@ -181,41 +218,36 @@ SELECT started_at,duration_ms,success,attempts_json FROM (
 		// Historical attempt logs lack absolute timestamps. Use the containing
 		// request's completion time as the observation time for its attempts.
 		observedAt := startedAt + min(max(duration, 0), at-startedAt)
-		requestOutcomes := make(map[int64]routeHealthAttemptOutcome)
+		requestOutcomes := make(map[int64]routeHealthCounts)
 		for _, attempt := range attempts {
 			outcome := classifyRouteHealthAttempt(attempt)
 			if attempt.RouteID <= 0 || outcome == routeHealthIgnored {
 				continue
 			}
-			sample := samples[attempt.RouteID]
+			counts := requestOutcomes[attempt.RouteID]
+			counts.Attempts++
+			if outcome == routeHealthSuccess {
+				counts.Successes++
+			} else {
+				counts.Failures++
+				if outcome == routeHealthTimeout {
+					counts.Timeouts++
+				}
+				if requestSucceeded {
+					counts.FallbackHiddenFailures++
+				}
+			}
+			requestOutcomes[attempt.RouteID] = counts
+		}
+		for id, counts := range requestOutcomes {
+			sample := samples[id]
 			if sample == nil {
 				sample = &routeHealthSample{}
-				samples[attempt.RouteID] = sample
+				samples[id] = sample
 			}
-			requestOutcomes[attempt.RouteID] = max(requestOutcomes[attempt.RouteID], outcome)
-			sample.lastAttemptAt = max(sample.lastAttemptAt, observedAt)
-			sample.Attempts++
-			if outcome == routeHealthSuccess {
-				sample.Successes++
-				continue
-			}
-			sample.Failures++
-			sample.lastFailureAt = max(sample.lastFailureAt, observedAt)
-			if outcome == routeHealthTimeout {
-				sample.Timeouts++
-			}
-			if requestSucceeded {
-				sample.FallbackHiddenFailures++
-			}
-		}
-		for id, outcome := range requestOutcomes {
-			sample := samples[id]
-			sample.requests++
-			if outcome == routeHealthSuccess {
-				sample.cleanSuccessesAt = append(sample.cleanSuccessesAt, observedAt)
-			} else {
-				sample.failedRequests++
-			}
+			vote := routeHealthVote{counts, startedAt, observedAt}
+			sample.count(vote)
+			sample.votes = append(sample.votes, vote)
 		}
 	}
 	return samples, rows.Err()
@@ -226,13 +258,18 @@ SELECT r.id,p.name,pm.upstream_model,r.enabled,r.available,pm.missing_streak,
        h.checked_at,h.last_attempt_at,COALESCE(h.health,'unknown'),
        COALESCE(h.attempts,0),COALESCE(h.successes,0),COALESCE(h.failures,0),
        COALESCE(h.timeouts,0),COALESCE(h.fallback_hidden_failures,0),h.candidate_failure_at,
-       a.opened_at, c.id IS NOT NULL
+       a.opened_at, c.id IS NOT NULL, ak.acknowledged_at, ck.missing_streak, COALESCE(b.missing_streak,0),
+       (SELECT MAX(i.closed_at) FROM route_health_incidents i
+        WHERE i.route_id=r.id AND i.kind='attempt_failure' AND i.closed_at IS NOT NULL)
 FROM routes r
 JOIN provider_models pm ON pm.id=r.provider_model_id
 JOIN providers p ON p.id=pm.provider_id
 LEFT JOIN route_health_state h ON h.route_id=r.id
 LEFT JOIN route_health_incidents a ON a.route_id=r.id AND a.kind='attempt_failure' AND a.closed_at IS NULL
 LEFT JOIN route_health_incidents c ON c.route_id=r.id AND c.kind='catalog_missing' AND c.closed_at IS NULL
+LEFT JOIN route_health_acknowledgements ak ON ak.incident_id=a.id
+LEFT JOIN route_health_acknowledgements ck ON ck.incident_id=c.id
+LEFT JOIN route_health_catalog_baselines b ON b.route_id=r.id
 ORDER BY r.id`
 
 type routeHealthCatalogRow struct {
@@ -240,6 +277,10 @@ type routeHealthCatalogRow struct {
 	candidateFailureAt  sql.NullInt64
 	incidentOpenedAt    sql.NullInt64
 	catalogIncidentOpen bool
+	acknowledgedAt      sql.NullInt64
+	acknowledgedStreak  sql.NullInt64
+	disabledStreak      int
+	lastClosedAt        sql.NullInt64
 }
 
 type routeHealthQuerier interface {
@@ -258,7 +299,8 @@ func readRouteHealthCatalog(ctx context.Context, q routeHealthQuerier) ([]routeH
 		var checkedAt, lastAttemptAt sql.NullInt64
 		if err := rows.Scan(&row.RouteID, &row.ProviderName, &row.UpstreamModel, &row.Enabled, &row.CatalogAvailable, &row.MissingStreak,
 			&checkedAt, &lastAttemptAt, &row.Health, &row.Attempts, &row.Successes, &row.Failures, &row.Timeouts, &row.FallbackHiddenFailures,
-			&row.candidateFailureAt, &row.incidentOpenedAt, &row.catalogIncidentOpen); err != nil {
+			&row.candidateFailureAt, &row.incidentOpenedAt, &row.catalogIncidentOpen,
+			&row.acknowledgedAt, &row.acknowledgedStreak, &row.disabledStreak, &row.lastClosedAt); err != nil {
 			return nil, err
 		}
 		row.CheckedAt, row.LastAttemptAt = nullableTime(checkedAt), nullableTime(lastAttemptAt)
@@ -290,16 +332,31 @@ WHERE route_id=? AND kind=? AND closed_at IS NULL`, at, reason, routeID, kind)
 	return err
 }
 
-func updateRouteHealthIncidents(ctx context.Context, tx *sql.Tx, row routeHealthCatalogRow, sample *routeHealthSample, severe bool, now time.Time) (any, error) {
+func updateRouteHealthIncidents(ctx context.Context, tx *sql.Tx, row routeHealthCatalogRow, sample *routeHealthSample, now time.Time) (any, error) {
 	at := now.UnixMilli()
 	if !row.Enabled {
 		if !row.incidentOpenedAt.Valid && !row.catalogIncidentOpen {
 			return nil, nil
 		}
+		// Disabling closes the incident. Re-enabling alone cannot establish
+		// another loss, even if the closed history has since expired.
+		if row.catalogIncidentOpen && !row.CatalogAvailable {
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO route_health_catalog_baselines(route_id,missing_streak) VALUES(?,?)
+ON CONFLICT(route_id) DO UPDATE SET missing_streak=excluded.missing_streak`, row.RouteID, row.MissingStreak); err != nil {
+				return nil, err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE route_health_incidents SET closed_at=?,close_reason='route_disabled' WHERE route_id=? AND closed_at IS NULL`, at, row.RouteID)
 		return nil, err
 	}
-	if !row.CatalogAvailable && row.MissingStreak >= 3 && !row.catalogIncidentOpen {
+	repeatedMissing := row.acknowledgedStreak.Valid && int64(row.MissingStreak)-row.acknowledgedStreak.Int64 >= 3
+	if !row.CatalogAvailable && row.MissingStreak-row.disabledStreak >= 3 && (!row.catalogIncidentOpen || repeatedMissing) {
+		if repeatedMissing {
+			if err := closeRouteHealthIncident(ctx, tx, row.RouteID, routeHealthCatalogMissing, "repeated", at); err != nil {
+				return nil, err
+			}
+		}
 		if err := openRouteHealthIncident(ctx, tx, row.routeHealthItem, routeHealthCatalogMissing, at); err != nil {
 			return nil, err
 		}
@@ -312,8 +369,8 @@ func updateRouteHealthIncidents(ctx context.Context, tx *sql.Tx, row routeHealth
 		if row.Health == "healthy" {
 			after := max(row.incidentOpenedAt.Int64, sample.lastFailureAt)
 			successes := 0
-			for _, completedAt := range sample.cleanSuccessesAt {
-				if completedAt > after {
+			for _, vote := range sample.votes {
+				if vote.Failures == 0 && vote.observedAt > after {
 					successes++
 				}
 			}
@@ -321,19 +378,32 @@ func updateRouteHealthIncidents(ctx context.Context, tx *sql.Tx, row routeHealth
 				return nil, closeRouteHealthIncident(ctx, tx, row.RouteID, routeHealthAttemptFailure, "recovered", at)
 			}
 		}
+		if !row.acknowledgedAt.Valid {
+			return nil, nil
+		}
+	}
+	// A successful verification closes the incident but does not remove its
+	// failed requests from the rolling window. Never reuse them to reopen it.
+	cutoff := max(row.acknowledgedAt.Int64, row.lastClosedAt.Int64)
+	recent := sample.after(cutoff)
+	if !row.CatalogAvailable || recent.requests < routeHealthMinRequests ||
+		recent.failedRequests*5 < recent.requests*3 || recent.lastFailureAt < now.Add(-routeHealthFreshness).UnixMilli() {
 		return nil, nil
 	}
-	if !severe || !row.CatalogAvailable {
-		return nil, nil
-	}
-	if row.candidateFailureAt.Valid && row.CheckedAt != nil && now.Sub(*row.CheckedAt) <= routeHealthSnapshotAge {
+	if row.candidateFailureAt.Valid && row.candidateFailureAt.Int64 > cutoff && row.CheckedAt != nil && now.Sub(*row.CheckedAt) <= routeHealthSnapshotAge {
 		// The second qualifying observation needs a new failed request.
-		if sample.lastFailureAt > row.candidateFailureAt.Int64 {
+		if recent.lastFailureAt > row.candidateFailureAt.Int64 {
+			if row.acknowledgedAt.Valid {
+				if err := closeRouteHealthIncident(ctx, tx, row.RouteID, routeHealthAttemptFailure, "repeated", at); err != nil {
+					return nil, err
+				}
+			}
+			row.routeHealthCounts = recent.routeHealthCounts
 			return nil, openRouteHealthIncident(ctx, tx, row.routeHealthItem, routeHealthAttemptFailure, at)
 		}
 		return row.candidateFailureAt.Int64, nil
 	}
-	return sample.lastFailureAt, nil
+	return recent.lastFailureAt, nil
 }
 
 func (s *Store) refreshRouteHealth(ctx context.Context, now time.Time) error {
@@ -363,17 +433,18 @@ func (s *Store) refreshRouteHealth(ctx context.Context, now time.Time) error {
 		}
 		row.routeHealthCounts = sample.routeHealthCounts
 		row.Health = "unknown"
-		severe := false
 		if sample.requests >= routeHealthMinRequests && sample.lastAttemptAt >= fresh {
 			if sample.failedRequests*5 <= sample.requests {
 				row.Health = "healthy"
 			} else {
 				row.Health = "degraded"
-				severe = sample.failedRequests*5 >= sample.requests*3 && sample.lastFailureAt >= fresh
 			}
 		}
-		candidate, err := updateRouteHealthIncidents(ctx, tx, row, sample, severe, now)
+		candidate, err := updateRouteHealthIncidents(ctx, tx, row, sample, now)
 		if err != nil {
+			return err
+		}
+		if err := closeVerifiedIncident(ctx, tx, row, at); err != nil {
 			return err
 		}
 		if sample.Attempts == 0 && !hadAttempts {
@@ -401,10 +472,25 @@ UPDATE route_health_incidents SET closed_at=?,close_reason='route_removed'
 WHERE closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM routes WHERE routes.id=route_health_incidents.route_id)`, at); err != nil {
 		return err
 	}
+	// Expire only probe details. Incident history predates automatic checks
+	// and must survive upgrades. An open incident still needs every attempt
+	// for its lifetime budget, even after months without traffic.
+	cutoff := now.Add(-30 * 24 * time.Hour).UnixMilli()
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM health_probe_runs WHERE started_at<? AND NOT EXISTS (
+ SELECT 1 FROM route_health_incidents i WHERE i.id=health_probe_runs.incident_id
+ AND (i.closed_at IS NULL OR i.closed_at>=?)
+)`, cutoff, cutoff); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 func (s *Store) routeHealth(ctx context.Context, now time.Time) (routeHealthResponse, error) {
+	return s.routeHealthReport(ctx, now, false)
+}
+
+func (s *Store) routeHealthReport(ctx context.Context, now time.Time, activeOnly bool) (routeHealthResponse, error) {
 	response := routeHealthResponse{Items: []routeHealthItem{}, Alerts: []routeHealthAlert{}}
 	catalog, err := readRouteHealthCatalog(ctx, s.db)
 	if err != nil {
@@ -417,10 +503,19 @@ func (s *Store) routeHealth(ctx context.Context, now time.Time) (routeHealthResp
 		}
 		response.Items = append(response.Items, row.routeHealthItem)
 	}
+	response.ProviderAlerts, err = s.providerHealthAlerts(ctx)
+	if err != nil {
+		return response, err
+	}
+	filter := ""
+	if activeOnly {
+		filter = activeRouteAlert
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id,route_id,provider_name,upstream_model,kind,opened_at,closed_at,close_reason,missing_streak,
-       attempts,failures,timeouts,fallback_hidden_failures
-FROM route_health_incidents ORDER BY closed_at IS NULL DESC,COALESCE(closed_at,opened_at) DESC,id DESC LIMIT ?`, routeHealthAlertLimit)
+       attempts,failures,timeouts,fallback_hidden_failures,`+routeAckToken+`
+FROM route_health_incidents i `+filter+`
+ORDER BY closed_at IS NULL DESC,COALESCE(closed_at,opened_at) DESC,id DESC LIMIT ?`, routeHealthAlertLimit)
 	if err != nil {
 		return response, err
 	}
@@ -430,7 +525,7 @@ FROM route_health_incidents ORDER BY closed_at IS NULL DESC,COALESCE(closed_at,o
 		var openedAt int64
 		var closedAt sql.NullInt64
 		if err := rows.Scan(&alert.ID, &alert.RouteID, &alert.ProviderName, &alert.UpstreamModel, &alert.Kind, &openedAt, &closedAt, &alert.CloseReason,
-			&alert.MissingStreak, &alert.Attempts, &alert.Failures, &alert.Timeouts, &alert.FallbackHiddenFailures); err != nil {
+			&alert.MissingStreak, &alert.Attempts, &alert.Failures, &alert.Timeouts, &alert.FallbackHiddenFailures, &alert.AckToken); err != nil {
 			return response, err
 		}
 		alert.OpenedAt, alert.ClosedAt = timeFromMS(openedAt), nullableTime(closedAt)
@@ -443,10 +538,24 @@ FROM route_health_incidents ORDER BY closed_at IS NULL DESC,COALESCE(closed_at,o
 }
 
 func (s *Server) adminRouteHealth(w http.ResponseWriter, r *http.Request) {
-	response, err := s.store.routeHealth(r.Context(), time.Now())
+	response, err := s.store.routeHealthReport(r.Context(), time.Now(), r.URL.Query().Get("active") == "1")
 	if err != nil {
 		writeAPIError(w, err)
 		return
+	}
+	if len(response.Alerts) > 0 && r.URL.Query().Get("active") == "1" {
+		plans, planErr := s.healthProbePlans(r.Context(), s.store.db, time.Now())
+		if planErr != nil {
+			writeAPIError(w, planErr)
+			return
+		}
+		byID := make(map[int64]*healthProbeInfo, len(plans))
+		for i := range plans {
+			byID[plans[i].incidentID] = &plans[i].healthProbeInfo
+		}
+		for i := range response.Alerts {
+			response.Alerts[i].Probe = byID[response.Alerts[i].ID]
+		}
 	}
 	cooling := s.gateway.cooldowns.snapshot()
 	for i := range response.Items {

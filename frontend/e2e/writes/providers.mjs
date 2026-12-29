@@ -274,7 +274,7 @@ test('a provider moved to another server needs its key again', async () => {
       await url.fill(value)
       assert.equal(await required(), needed, value)
     }
-    await dialog.getByRole('button', { name: '保存并探测' }).click()
+    await dialog.getByRole('button', { name: '保存更改' }).click()
     assert.equal(await typed.evaluate(input => input.matches(':invalid')), true)
     await typed.fill('replacement')
     const body = await submit(id)
@@ -283,7 +283,7 @@ test('a provider moved to another server needs its key again', async () => {
     // The gateway decides; the page may not know why.
     refused = true
     await edit('two').click()
-    await sent('PATCH /providers/32', () => page.getByRole('button', { name: '保存并探测' }).click())
+    await sent('PATCH /providers/32', () => page.getByRole('button', { name: '保存更改' }).click())
     await until(async () => assert.equal(await dialog.locator('.form-error').textContent(), '地址已指向另一台服务器，请重新输入 API Key。原 Key 没有被沿用。'))
   }, { 'PATCH /providers/32': () => refused ? { status: 400, body: { error: { message: 'key required', code: 'provider_key_required' } } } : failure })
 })

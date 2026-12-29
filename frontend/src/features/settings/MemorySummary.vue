@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import SettingHelp from '../../components/SettingHelp.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { formatFullDate, formatNumber } from '../../format.ts'
 import { language } from '../../i18n/core.ts'
@@ -24,19 +25,19 @@ const levels = {
 const details = computed(() => {
   const v = props.snapshot
   if (!v) return []
-  const fields: Array<[string, number | undefined, (n: number) => string]> = [
-    [t('memoryRss'), v.rss_bytes, size], [t('memoryWorking'), v.working_bytes, size],
-    [t('memoryGo'), v.go_limit_bytes, size], [t('memorySingle'), v.single_request_bytes, size],
+  const fields: Array<[string, number | undefined, (n: number) => string, string?]> = [
+    [t('memoryRss'), v.rss_bytes, size], [t('memoryWorking'), v.working_bytes, size, t('memoryWorkingHelp')],
+    [t('memoryGo'), v.go_limit_bytes, size, t('memoryGoHelp')], [t('memorySingle'), v.single_request_bytes, size, t('memorySingleHelp')],
     [t('memoryHeld'), v.held_bytes, size], [t('memoryReserved'), v.reserved_bytes, size],
     [t('memoryResponse'), v.response_bytes, size], [t('memoryPeak'), v.peak_bytes, size],
     [t('memoryUpload'), v.uploading, formatNumber], [t('memoryDecode'), v.decoding, formatNumber],
     [t('memoryExecute'), v.executing, formatNumber], [t('memoryPeakActive'), v.peak_active, formatNumber],
     [t('memoryQueue'), v.queue_bytes, size], [t('memoryPeakWait'), v.peak_waiting, formatNumber],
-    [t('memoryRejected'), v.rejected, formatNumber], [t('memoryExpired'), v.timed_out, formatNumber],
+    [t('memoryRejected'), v.rejected, formatNumber, t('memorySince')], [t('memoryExpired'), v.timed_out, formatNumber],
     [t('memoryLarge'), v.too_large, formatNumber], [t('memoryCollect'), v.pressure_gc, formatNumber],
     [t('memoryHost'), v.host_bytes, size], [t('memoryGroup'), v.cgroup_bytes, size],
   ]
-  return fields.flatMap(([label, value, format]) => value === undefined ? [] : [{ label, value: format(value) }])
+  return fields.flatMap(([label, value, format, help]) => value === undefined ? [] : [{ label, value: format(value), help }])
 })
 </script>
 
@@ -49,8 +50,8 @@ const details = computed(() => {
           <strong data-memory-effective>{{ size(snapshot.limit_bytes) }}</strong>
           <small data-memory-source><template v-if="!snapshot.memory_limit_mib">{{ t('memoryAuto') }} · </template>{{ t(source[snapshot.source]) }}</small>
         </div>
-        <div class="pressure" :title="t('memoryPressureTip')">
-          <span>{{ t('memoryPressure') }}</span>
+        <div class="pressure">
+          <span>{{ t('memoryPressure') }}<SettingHelp :label="t('memoryPressure')" :text="t('memoryPressureTip')" /></span>
           <div class="pressure-value">
             <strong data-memory-pressure>{{ snapshot.pressure_percent.toFixed(1) }}%</strong>
             <StatusPill :value="levels[snapshot.state][0]" :label="t(levels[snapshot.state][1])" />
@@ -58,7 +59,7 @@ const details = computed(() => {
           <div class="scale" aria-hidden="true"><div :style="{ width: Math.min(100, snapshot.pressure_percent) + '%' }" /></div>
         </div>
         <div>
-          <span>{{ t('memoryCommitted') }}</span>
+          <span>{{ t('memoryCommitted') }}<SettingHelp :label="t('memoryCommitted')" :text="t('committedHelp')" /></span>
           <strong>{{ size(snapshot.committed_bytes) }}</strong>
         </div>
         <div>
@@ -74,12 +75,11 @@ const details = computed(() => {
         <summary>{{ t('memoryDetails') }}</summary>
         <dl class="memory-grid">
           <div v-for="item in details" :key="item.label">
-            <dt>{{ item.label }}</dt><dd>{{ item.value }}</dd>
+            <dt>{{ item.label }}<SettingHelp v-if="item.help" :label="item.label" :text="item.help" /></dt>
+            <dd>{{ item.value }}</dd>
           </div>
         </dl>
         <p v-if="snapshot.last_high_ms">{{ t('memoryLastHigh') }} · {{ formatFullDate(snapshot.last_high_ms) }}</p>
-        <p v-if="snapshot.single_request_bytes !== undefined">{{ t('memorySingleHelp') }}</p>
-        <p>{{ t('memoryPressureTip') }} {{ t('memorySince') }}</p>
       </details>
     </template>
     <p v-else-if="!stale" role="status">{{ t('memoryLoading') }}</p>
@@ -97,8 +97,8 @@ const details = computed(() => {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--gw-surface-2);
-  font-size: 12px;
-  color: var(--gw-ink-3);
+  font-size: 13px;
+  color: var(--ink-soft);
   container-type: inline-size;
 }
 .memory-overview {
@@ -108,8 +108,10 @@ const details = computed(() => {
   padding: 15px 16px;
 }
 .memory-overview > div { display: grid; align-content: start; min-width: 0; gap: 4px; }
-.memory-overview strong { font-size: 17px; line-height: 25px; letter-spacing: -.02em; color: var(--ink); }
-.memory-overview small { font-size: 12px; color: var(--ink-soft); }
+.memory-overview > div > span { display: flex; align-items: center; min-height: 24px; }
+.memory-overview :deep(.setting-help) { margin-block: -6px; }
+.memory-overview strong { font-size: 19px; line-height: 25px; letter-spacing: -.02em; color: var(--ink); }
+.memory-overview small { font-size: 13px; color: var(--ink-soft); }
 .pressure-value { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .scale { overflow: hidden; height: 5px; border-radius: 8px; background: var(--line); margin: 6px 0 5px; }
 .scale > div { height: 100%; background: var(--accent); border-radius: inherit; }
@@ -119,14 +121,15 @@ const details = computed(() => {
 .memory-summary p.note, .refresh { color: var(--amber); border-top: 1px solid var(--line); }
 .refresh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; }
 details { background: var(--paper); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
-details p + p { padding-top: 0; }
 summary { padding: 10px 16px; font-weight: 600; cursor: pointer; color: var(--gw-ink-2); }
-.memory-grid { margin: 0; padding: 4px 16px; display: grid; gap: 12px 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.memory-grid { margin: 0; padding: 4px 16px 16px; display: grid; gap: 12px 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.memory-grid dt { display: flex; align-items: center; min-height: 26px; }
+.memory-grid :deep(.setting-help) { margin-block: -5px; }
 .memory-grid dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; color: var(--ink); }
 @container (max-width: 636px) {
-  .memory-overview, .memory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .memory-overview, .memory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
 }
-@container (max-width: 340px) {
+@container (max-width: 365px) {
   .memory-overview strong { font-size: 15px; }
   .pressure-value { gap: 1px 6px; }
 }

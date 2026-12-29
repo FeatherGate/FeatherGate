@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import SettingHelp from '../components/SettingHelp.vue'
+import { logText as l } from '../i18n/messages/requestFilters.ts'
 import { requestsText as t } from '../i18n/messages/requests.ts'
 import { businessTimeZone, displayTimeZone } from '../i18n/time.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { api, ApiError } from '../api.ts'
+import { reportRows } from '../reportRows.ts'
 import { useLatestRead } from '../useLatestRead.ts'
 import PageHeader from '../components/PageHeader.vue'
 import TableWrap from '../components/TableWrap.vue'
@@ -31,6 +34,7 @@ const validationError = shallowRef<unknown>()
 const readError = shallowRef<unknown>()
 const error = computed(() => [validationError.value, readError.value].filter(Boolean).map(errorMessage).join(' · '))
 const options = ref(noOptions)
+const optionsUnavailable = ref(false)
 const detail = ref<RequestRecord | null>(null)
 const filters = reactive(filtersFromHash(window.location.hash))
 const applied = ref({ ...emptyFilters })
@@ -151,16 +155,23 @@ function load(next = applied.value, writeHash = false, targetPage = page.value) 
 
 async function loadOptions() {
   const signal = optionsRead.start()
-  try {
-    const [keys, groups, routes, providers] = await Promise.all(['/keys', '/model-groups', '/routes', '/providers'].map((path) => api<unknown>(path, { signal })))
-    if (signal.aborted) return
-    options.value = {
-      keys: unwrapItems<unknown>(keys).filter(isRecord).map((item) => ({ id: Number(item.id ?? 0), name: String(item.name ?? '') })),
-      groups: normalizeModelGroups(groups).map(({ id, name }) => ({ id, name })),
-      routes: normalizeRoutes(routes).map(({ id, route_alias }) => ({ id, name: route_alias })),
-      providers: normalizeProviders(providers).map(({ id, name }) => ({ id, name })),
-    }
-  } catch { optionsRead.cancel() }
+  const readChoices = (path: string) => api<unknown>(path, { signal }).then(data => reportRows(data))
+  const responses = await Promise.allSettled([
+    readChoices('/keys').then(data => data.map(item => ({ id: Number(item.id ?? 0), name: String(item.name ?? '') }))),
+    readChoices('/model-groups').then(data => normalizeModelGroups(data).map(({ id, name }) => ({ id, name }))),
+    readChoices('/routes').then(data => normalizeRoutes(data).map(({ id, route_alias }) => ({ id, name: route_alias }))),
+    readChoices('/providers').then(data => normalizeProviders(data).map(({ id, name }) => ({ id, name }))),
+  ])
+  if (signal.aborted) return
+  // Keep the other choices usable if one list fails. Historical IDs are still
+  // valid filters even when there is no longer a matching name.
+  const fields = ['keys', 'groups', 'routes', 'providers'] as const
+  const next = { ...options.value }
+  responses.forEach((result, index) => {
+    if (result.status === 'fulfilled') next[fields[index]] = result.value
+  })
+  options.value = next
+  optionsUnavailable.value = responses.some(result => result.status === 'rejected')
 }
 
 function showPage(next: number) {
@@ -206,18 +217,32 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <PageHeader eyebrow="Records" :title="t('title')" :description="t('description', { zone })">
+    <PageHeader eyebrow="Records" :title="t('title')" :description="l('intro', { zone })">
       <template #actions><button class="button button--secondary" type="button" @click="load(filters, true)">{{ t('refresh') }}</button></template>
     </PageHeader>
 
-    <RequestFilters :filters="filters" :applied="applied" :options="options" @apply="applyFilters" @reset="resetFilters" @remove="removeFilter" />
+    <RequestFilters :filters="filters" :applied="applied" :options="options" :unavailable="optionsUnavailable" @retry="loadOptions" @apply="applyFilters" @reset="resetFilters" @remove="removeFilter" />
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <section class="panel gw-pages-requests">
+      <details class="editor-more log-guide">
+        <summary>{{ l('guide') }}</summary>
+        <p>{{ l('timingHelp') }}</p>
+        <p>{{ t('cacheNote') }}</p>
+        <p>{{ l('fallbackHelp') }}</p>
+      </details>
       <TableWrap>
         <table>
           <thead>
-            <tr><th class="gw-col-time">{{ t('time') }}</th><th>{{ t('keyModel') }}</th><th>{{ t('route') }}</th><th>{{ t('result') }}</th><th class="gw-num">{{ t('timing') }}</th><th class="gw-num">{{ t('tokens') }}</th><th class="gw-num">Fallback</th><th>{{ t('reasoning') }}</th><th class="align-right">{{ t('details') }}</th></tr>
+            <tr>
+              <th class="gw-col-time">{{ t('time') }}</th>
+              <th>{{ t('keyModel') }}</th><th>{{ t('route') }}</th><th>{{ t('result') }}</th>
+              <th class="gw-num time-head">{{ t('timing') }}<SettingHelp :label="t('timing')" :text="l('timingHelp')" /></th>
+              <th class="gw-num">{{ t('tokens') }}<SettingHelp :label="t('tokens')" :text="t('cacheNote')" /></th>
+              <th class="gw-num">{{ l('fallback') }}</th>
+              <th>{{ t('reasoning') }}</th>
+              <th class="align-right">{{ t('details') }}</th>
+            </tr>
           </thead>
           <tbody>
             <RequestRow v-for="record in records" :key="record.id" :request="record" @open="detail = record" />
@@ -226,7 +251,6 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </TableWrap>
-      <p class="muted request-note">{{ t('cacheNote') }}</p>
       <footer class="pagination">
         <span v-if="total == null">{{ t('page', { page }) }}</span>
         <span v-else-if="page > pageCount">{{ t('pageTotal', { total: formatNumber(total), page }) }}</span>
@@ -243,6 +267,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.request-note { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; }
+.log-guide:not(:has(+ .gw-cards)) { display: none; }
+.log-guide p { margin: 8px 0 0; font-size: 14px; line-height: 1.55; }
+th :deep(.setting-help) { vertical-align: middle; margin-block: -6px; }
+.gw-pages-requests th.time-head:nth-child(5) { width: 132px; }
+.gw-pages-requests:lang(en) th.time-head:nth-child(5) { width: 156px; }
 .pagination { flex-wrap: wrap; gap: 8px; }
+@media (min-width: 761px) and (max-width: 1280px) {
+  .gw-pages-requests:lang(en) :deep(.table-wrap:not(.gw-cards) table) { min-width: 810px; }
+}
 </style>

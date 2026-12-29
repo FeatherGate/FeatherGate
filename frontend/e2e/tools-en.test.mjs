@@ -9,6 +9,7 @@ let browser
 before(async () => { browser = await launch() })
 after(() => browser?.close())
 
+const control = (scope, name) => scope.locator('input, select, textarea').and(scope.getByLabel(name))
 const phone = { width: 390, height: 844 }
 
 async function language(page, value) {
@@ -37,17 +38,17 @@ test('Playground translates validation and live diagnostics without changing the
   },
 }, async ({ page, requests }) => {
   const form = page.locator('.playground-form')
-  const message = form.getByLabel('User Message')
+  const message = control(form, /用户消息|User Message/)
   const draft = '保留原文 · Send test request'
   await form.locator('select[required] option[value="21"]:checked').waitFor({ state: 'attached' })
-  await form.getByLabel('以下游 Key 身份测试').selectOption({ label: '测试账号' })
+  await control(form, '以下游 Key 身份测试').selectOption({ label: '测试账号' })
   await message.fill(draft)
-  await form.getByLabel('历史消息 JSON').fill('{}')
+  await control(form, '历史消息 JSON').fill('{}')
   await form.getByRole('button', { name: '发送测试请求' }).click()
   assert.equal(await form.getByRole('alert').textContent(), '历史消息 JSON 必须是数组')
   await language(page, 'en')
   assert.equal(await form.getByRole('alert').textContent(), 'Message history JSON must be an array')
-  await form.getByLabel('Message history JSON').fill('[]')
+  await control(form, 'Message history JSON').fill('[]')
   const sent = await sentBy(requests, 'POST /tools/playground', () => form.getByRole('button', { name: 'Send test request' }).click())
   assert.equal(sent.headers.accept, 'text/event-stream')
   assert.deepEqual(sent.body, {
@@ -81,11 +82,17 @@ test('API probe keeps temporary inputs, model IDs and raw errors across language
     ] } }),
   },
 }, async ({ page, requests }) => {
-  await page.getByLabel('Base URL').fill('https://probe.invalid/v1')
-  await page.getByLabel('API Key').fill('synthetic-key')
-  await page.getByLabel('模型名称').fill(model)
+  await control(page, 'Base URL').fill('https://probe.invalid/v1')
+  await control(page, 'API Key').fill('synthetic-key')
+  await control(page, '模型名称').fill(model)
+  const hint = page.getByRole('tooltip')
+  await page.getByRole('button', { name: '了解API Key', exact: true }).tap()
+  await hint.waitFor()
+  assert.doesNotMatch(await hint.innerText(), /synthetic-key/)
+  await page.keyboard.press('Escape')
+  await hint.waitFor({ state: 'hidden' })
   await language(page, 'en')
-  await page.getByLabel('Protocol').selectOption('openai')
+  await control(page, 'Protocol').selectOption('openai')
   const sent = await sentBy(requests, 'POST /tools/probe', () => page.getByRole('button', { name: 'Start probe' }).click())
   assert.deepEqual(sent.body, { base_url: 'https://probe.invalid/v1', api_key: 'synthetic-key', model, protocol: 'openai', preset_id: '' })
   const result = page.locator('.probe-result')
@@ -95,8 +102,8 @@ test('API probe keeps temporary inputs, model IDs and raw errors across language
   assert.ok(await result.getByRole('button', { name: 'Save as manual model' }).isVisible())
   await fitsPhone(page)
   await language(page, 'zh-CN')
-  assert.equal(await page.getByLabel('API Key').inputValue(), 'synthetic-key')
-  assert.equal(await page.getByLabel('模型名称').inputValue(), model)
+  assert.equal(await control(page, 'API Key').inputValue(), 'synthetic-key')
+  assert.equal(await control(page, '模型名称').inputValue(), model)
   assert.equal(await result.locator('h2').innerText(), '目录探测失败')
   assert.ok(await result.getByText(probeError, { exact: true }).isVisible())
 }))
@@ -114,8 +121,8 @@ test('API probe translates only identified gateway account notes and keeps the o
     },
   }, async ({ page, requests }) => {
     await language(page, 'en')
-    await page.getByLabel('URL preset').selectOption('openai')
-    await page.getByLabel('API Key').fill('synthetic-key')
+    await control(page, 'URL preset').selectOption('openai')
+    await control(page, 'API Key').fill('synthetic-key')
     const probe = () => sentBy(requests, 'POST /tools/probe', () => page.getByRole('button', { name: 'Start probe' }).click())
     const note = page.locator('.probe-account > p.muted')
     assert.equal((await probe()).body.preset_id, 'openai')
@@ -143,8 +150,12 @@ test('API probe translates only identified gateway account notes and keeps the o
     }
 
     account = { ...presetNote, note_code: 'balance_unavailable.feathergate', note: '当前网关预设没有上游账户余额接口。' }
-    await page.getByLabel('URL preset').selectOption({ label: 'FeatherGate' })
-    const url = await page.getByLabel('Base URL').inputValue()
+    await control(page, 'URL preset').selectOption({ label: 'FeatherGate' })
+    const warning = page.locator('.tool-form-panel [role=status]').filter({ hasText: 'server changed' })
+    await warning.waitFor()
+    assert.doesNotMatch(await warning.innerText(), /synthetic-key/)
+    assert.equal(await control(page, 'API Key').inputValue(), 'synthetic-key')
+    const url = await control(page, 'Base URL').inputValue()
     const { base_url, protocol, preset_id } = (await probe()).body
     assert.deepEqual([base_url, protocol, preset_id], [url, 'openai', 'feathergate'])
     assert.equal(await note.innerText(), 'This gateway preset has no upstream account balance endpoint.')
@@ -152,3 +163,23 @@ test('API probe translates only identified gateway account notes and keeps the o
     assert.equal(await note.innerText(), account.note)
   })
 })
+
+test('a pinned hint is dismissed with its page while the playground keeps the draft', () => withConsole(browser, {
+  hash: '#/playground?route=21', now: NOW, viewport: phone, routes: {
+    'GET /routes': list(route()), 'GET /model-groups': list(), 'GET /keys': list(),
+  },
+}, async ({ page }) => {
+  const form = page.locator('.playground-form')
+  const message = control(form, '用户消息')
+  const draft = 'read help and keep editing'
+  await message.fill(draft)
+  const tooltip = page.getByRole('tooltip')
+  await form.locator('.setting-help').first().tap()
+  await tooltip.waitFor()
+  await page.evaluate(() => { location.hash = '#/probe' })
+  await page.locator('[name=probe_upstream_base_url]').waitFor()
+  assert.equal(await tooltip.count(), 0)
+  await page.evaluate(() => { location.hash = '#/playground?route=21' })
+  assert.equal(await message.inputValue(), draft)
+  assert.equal(await tooltip.count(), 0)
+}))

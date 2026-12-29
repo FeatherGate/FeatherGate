@@ -24,23 +24,20 @@ const link = computed(() => {
 </script>
 
 <template>
-  <!-- Always present, so the spacing of the form does not depend on the price. -->
-  <div>
-    <template v-if="documented">
-      <div class="privacy-note">
-        <template v-if="documented.kind === 'tokens'">
-          <strong>{{ t('officialPrices') }}</strong>
-          <span>{{ t('priceHint') }}</span>
-          <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer">{{ t('viewPrices') }}</a>
-        </template>
-        <template v-else>
-          <strong>{{ t('transcriptionPrice') }}</strong>
-          <span>{{ t('transcriptionHint', { price: minute }) }}</span>
-        </template>
-        <small v-if="fetched" :title="fetched">{{ t('fetched', { when: formatFullDate(fetched) }) }}</small>
-      </div>
-      <p v-if="extras.length" class="muted">{{ t('extraPrices', { details: extras.join(' · ') }) }}</p>
-      <p v-if="minute && documented.kind === 'tokens'" class="muted">{{ t('minutePrice', { price: minute }) }}</p>
-    </template>
+  <div v-if="documented">
+    <div class="privacy-note">
+      <template v-if="documented.kind === 'tokens'">
+        <strong>{{ t('officialPrices') }}</strong>
+        <span>{{ t('priceHint') }}</span>
+        <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer">{{ t('viewPrices') }}</a>
+      </template>
+      <template v-else>
+        <strong>{{ t('transcriptionPrice') }}</strong>
+        <span>{{ t('transcriptionHint', { price: minute }) }}</span>
+      </template>
+      <small v-if="fetched" :title="fetched">{{ t('fetched', { when: formatFullDate(fetched) }) }}</small>
+    </div>
+    <p v-if="extras.length" class="muted">{{ t('extraPrices', { details: extras.join(' · ') }) }}</p>
+    <p v-if="minute && documented.kind === 'tokens'" class="muted">{{ t('minutePrice', { price: minute }) }}</p>
   </div>
 </template>

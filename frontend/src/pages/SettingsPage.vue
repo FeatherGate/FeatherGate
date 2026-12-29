@@ -4,7 +4,8 @@ import { settingsText as t } from '../i18n/messages/settings.ts'
 import DisplayPreferences from '../components/DisplayPreferences.vue'
 import { computed, onMounted, watch } from 'vue'
 import PageErrors from '../components/PageErrors.vue'
-import PageHeader from '../components/PageHeader.vue'
+import { commonText } from '../i18n/messages/common.ts'
+import SettingsIcon from '../features/settings/SettingsIcon.vue'
 import AccountSection from '../features/settings/AccountSection.vue'
 import ConfigSection from '../features/settings/ConfigSection.vue'
 import GatewaySection from '../features/settings/GatewaySection.vue'
@@ -31,13 +32,13 @@ const sections = computed<Array<{ key: SettingsSection; label: string }>>(() => 
 // Section components unmount on navigation. Drafts and pending requests belong to this page.
 const feedback = useSettingsFeedback()
 const { errors, saving, success } = feedback
-const { settings, initialMemory, readError, outdated, retentionChanged, loadSettings, saveSettings, afterImport } = useGatewaySettings(feedback)
+const { settings, initialMemory, readError, outdated, probeNotice, retentionChanged, loadSettings, saveSettings, afterImport } = useGatewaySettings(feedback)
 const memorySupported = computed(() => settings.value?.memory_limit_mib !== undefined)
 const { memory, memoryStale, memoryUnsupported, refreshMemory } = useMemoryStatus(initialMemory, () =>
   memorySupported.value && (props.section === 'gateway' || props.section === 'status'),
 )
 const { importFailures, transfer } = useConfigTransfer(feedback, afterImport)
-const { status, statusLoading, maintenance, loadStatus, runMaintenance } = useSystemStatus(feedback, () => props.section)
+const { status, statusLoading, statusStale, maintenance, loadStatus, runMaintenance } = useSystemStatus(feedback, () => props.section)
 const { credentials, resetCredentials, changeCredentials } = useAccount(
   feedback, () => props.username, username => emit('credentialsChanged', username),
 )
@@ -62,43 +63,46 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <PageHeader eyebrow="System" title="Settings" :description="t('description')" />
-    <div class="settings-layout">
-      <nav class="settings-nav" :aria-label="t('categories')"><button v-for="item in sections" :key="item.key" type="button" :class="{ active: section === item.key }" @click="emit('selectSection', item.key)">{{ item.label }}</button></nav>
-      <div class="settings-content">
-        <p v-if="errors[section]" class="form-error" role="alert">{{ noticeText(errors[section]) }}</p>
-        <div v-if="outdated && (section === 'gateway' || section === 'retention')" class="form-actions"><button class="button button--secondary" type="button" :disabled="saving" @click="loadSettings">{{ t('discardAndReload') }}</button></div>
-        <PageErrors v-if="section === 'config'" :failures="importFailures" load-error="" error="" @dismiss="importFailures.splice($event, 1)" />
-        <p v-if="success" class="success-banner" role="status">{{ success }}</p>
+  <div class="settings-layout">
+    <header class="page-header"><h1>{{ commonText('settings') }}</h1></header>
+    <nav class="settings-nav" :aria-label="t('categories')">
+      <button v-for="item in sections" :key="item.key" type="button" :aria-current="section === item.key ? 'page' : undefined"
+        :class="{ active: section === item.key }" @click="emit('selectSection', item.key)">
+        <SettingsIcon :name="item.key" />{{ item.label }}
+      </button>
+    </nav>
+    <div class="settings-content">
+      <p v-if="errors[section]" class="form-error" role="alert">{{ noticeText(errors[section]) }}</p>
+      <div v-if="outdated && (section === 'gateway' || section === 'retention')" class="form-actions"><button class="button button--secondary" type="button" :disabled="saving" @click="loadSettings">{{ t('discardAndReload') }}</button></div>
+      <PageErrors v-if="section === 'config'" :failures="importFailures" load-error="" error="" @dismiss="importFailures.splice($event, 1)" />
+      <p v-if="success" class="success-banner" role="status">{{ success }}</p>
 
-        <GatewaySection
-          v-if="section === 'gateway'" :settings="settings" :read-error="readError" :saving="saving"
-          @retry="loadSettings" @save="saveSettings('gateway')"
-        >
-          <MemorySummary v-if="memorySupported" :unsupported="memoryUnsupported" :snapshot="memory" :stale="memoryStale" @refresh="refreshMemory" />
-        </GatewaySection>
-        <RetentionSection
-          v-else-if="section === 'retention'" :settings="settings" :read-error="readError" :saving="saving"
-          :retention-changed="retentionChanged" :outdated="outdated"
-          :cleaning="maintenance === 'cleanup'" @retry="loadSettings" @save="saveSettings('retention')" @cleanup="runMaintenance('cleanup')"
-        />
-        <AccountSection
-          v-else-if="section === 'account'" :username="username" :credentials="credentials" :saving="saving"
-          @save="changeCredentials"
-        />
-        <ConfigSection v-else-if="section === 'config'" :transfer="transfer" :saving="saving" />
-        <section v-else-if="section === 'display'" class="panel settings-section">
-          <header><p class="eyebrow">Console</p><h2>{{ t('display') }}</h2></header>
-          <DisplayPreferences />
-        </section>
-        <StatusSection
-          v-else :status="status" :status-loading="statusLoading" :maintenance="maintenance"
-          @refresh="refreshStatus" @maintain="runMaintenance"
-        >
-          <MemorySummary v-if="memorySupported" expanded :unsupported="memoryUnsupported" :snapshot="memory" :stale="memoryStale" @refresh="refreshMemory" />
-        </StatusSection>
-      </div>
+      <GatewaySection
+        v-if="section === 'gateway'" :settings="settings" :read-error="readError" :saving="saving" :probe-notice="probeNotice"
+        @retry="loadSettings" @save="saveSettings('gateway')"
+      >
+        <MemorySummary v-if="memorySupported" :unsupported="memoryUnsupported" :snapshot="memory" :stale="memoryStale" @refresh="refreshMemory" />
+      </GatewaySection>
+      <RetentionSection
+        v-else-if="section === 'retention'" :settings="settings" :read-error="readError" :saving="saving"
+        :retention-changed="retentionChanged" :outdated="outdated"
+        :cleaning="maintenance === 'cleanup'" @retry="loadSettings" @save="saveSettings('retention')" @cleanup="runMaintenance('cleanup')"
+      />
+      <AccountSection
+        v-else-if="section === 'account'" :username="username" :credentials="credentials" :saving="saving"
+        @save="changeCredentials"
+      />
+      <ConfigSection v-else-if="section === 'config'" :transfer="transfer" :saving="saving" />
+      <section v-else-if="section === 'display'" class="panel settings-section settings-narrow">
+        <h2><SettingsIcon name="display" />{{ commonText('display') }}</h2>
+        <DisplayPreferences in-settings />
+      </section>
+      <StatusSection
+        v-else :status="status" :status-loading="statusLoading" :stale="statusStale" :maintenance="maintenance"
+        @refresh="refreshStatus" @maintain="runMaintenance"
+      >
+        <MemorySummary v-if="memorySupported" expanded :unsupported="memoryUnsupported" :snapshot="memory" :stale="memoryStale" @refresh="refreshMemory" />
+      </StatusSection>
     </div>
   </div>
 </template>

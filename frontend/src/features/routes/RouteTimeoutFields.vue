@@ -1,17 +1,24 @@
 <script setup lang="ts">
+import FormField from '../../components/FormField.vue'
 import { routeText as t } from '../../i18n/messages/routes.ts'
 import type { RouteForm } from './routeForm.ts'
 
 defineProps<{ form: RouteForm }>()
+
+const timeouts = [
+  { key: 'connect_timeout_sec', label: 'connect', help: 'connectHelp', max: 3600 },
+  { key: 'first_token_timeout_sec', label: 'fallback', help: 'fallbackHelp', max: 3600 },
+  { key: 'total_timeout_sec', label: 'total', help: 'totalHelp', max: 86400 },
+] as const
 </script>
 
 <template>
-  <fieldset>
+  <fieldset class="form-stack">
     <legend>{{ t('timeouts') }}</legend>
     <div class="form-grid form-grid--three">
-      <label>Connect<input v-model="form.connect_timeout_sec" type="number" min="1" max="3600"></label>
-      <label>{{ t('fallback') }}<input v-model="form.first_token_timeout_sec" type="number" min="1" max="3600"></label>
-      <label>{{ t('total') }}<input v-model="form.total_timeout_sec" type="number" min="1" max="86400"></label>
+      <FormField v-for="{ key, label, help, max } in timeouts" :key="key" :label="t(label)" :help="t(help)" v-slot="control">
+        <input v-bind="control" v-model="form[key]" type="number" min="1" :max="max" :placeholder="t('global')">
+      </FormField>
     </div>
   </fieldset>
 </template>

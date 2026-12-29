@@ -41,7 +41,7 @@ export const pages = {
     path: '/routes', make: route, ids: [21, 22], name: 'route_alias', flag: 'enabled', fields: ['Route 别名', '启用 Route'], save: '保存 Route',
     api: { 'GET /route-health': () => ({ body: { items: [health()], alerts: [] } }) },
   },
-  Provider: { path: '/providers', make: provider, ids: [31, 32], name: 'name', flag: 'auto_sync', fields: ['名称', '每日 04:00'], save: '保存并探测', create: '添加 Provider', rereads: true, answer: saved => ({ provider: saved, models: [], sync_error: '' }), api: { 'GET /routes': list() } },
+  Provider: { path: '/providers', make: provider, ids: [31, 32], name: 'name', flag: 'auto_sync', fields: ['名称', '每日 04:00'], save: '保存更改', create: '添加 Provider', rereads: true, answer: saved => ({ provider: saved, models: [], sync_error: '' }), api: { 'GET /routes': list() } },
   Group: {
     path: '/model-groups', hash: '#/groups', make: values => group({ routes: members, ...values }), ids: [51, 52], name: 'name', flag: 'enabled', fields: ['公开 model ID', '启用此组'],
     save: '保存 Model Group', create: '创建 Model Group', api: { 'GET /routes': list(...members) },

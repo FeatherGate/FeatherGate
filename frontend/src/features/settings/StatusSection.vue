@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { settingsText as t } from '../../i18n/messages/settings.ts'
 import { computed } from 'vue'
+import SettingHelp from '../../components/SettingHelp.vue'
+import SettingsIcon from './SettingsIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { formatBytes, formatDate, formatDuration } from '../../format'
 import { running } from '../../providerWork'
 import type { SystemStatus } from '../../types'
 import type { Maintenance } from './status.ts'
 
-const props = defineProps<{ status: SystemStatus | null; statusLoading: boolean; maintenance: Maintenance | '' }>()
+const props = defineProps<{ status: SystemStatus | null; statusLoading: boolean; stale: boolean; maintenance: Maintenance | '' }>()
 const emit = defineEmits<{ refresh: []; maintain: [action: Maintenance] }>()
 
 const databaseTone = computed(() => {
@@ -21,13 +23,16 @@ const databaseTone = computed(() => {
 <template>
   <section class="panel settings-section">
     <header class="panel-header">
-      <div><p class="eyebrow">Runtime</p><h2>{{ t('status') }}</h2><p>{{ t('maintenanceHelp') }}</p></div>
+      <h2><SettingsIcon name="status" />{{ t('status') }}</h2>
       <button class="button button--quiet" type="button" :disabled="statusLoading" @click="emit('refresh')">{{ t('refresh') }}</button>
     </header>
-    <slot />
     <template v-if="status">
-      <div class="status-hero">
-        <div><span class="live-dot" /><strong>Gateway running</strong><small>uptime {{ formatDuration(status.uptime_seconds * 1000) }}</small></div>
+      <p v-if="stale" class="inline-warning" role="status">{{ t('statusStale') }}</p>
+      <div v-else class="status-hero">
+        <div>
+          <span class="live-dot" /><strong>{{ t('running') }}</strong>
+          <small v-if="Number.isFinite(status.uptime_seconds)">{{ t('uptime', { time: formatDuration(status.uptime_seconds * 1000) }) }}</small>
+        </div>
         <StatusPill :value="status.sqlite_status" />
       </div>
       <dl class="detail-grid detail-grid--four">
@@ -41,14 +46,17 @@ const databaseTone = computed(() => {
         <div><dt>SQLite</dt><dd>{{ status.sqlite_status }}</dd></div>
       </dl>
       <div class="maintenance-actions">
-        <button class="button button--secondary" type="button" :disabled="Boolean(maintenance) || running.size > 0" @click="emit('maintain', 'sync-all')">{{ maintenance === 'sync-all' ? t('syncing') : t('syncAll') }}</button>
-        <button class="button button--secondary" type="button" :disabled="Boolean(maintenance)" @click="emit('maintain', 'cleanup')">{{ maintenance === 'cleanup' ? t('cleaning') : t('cleanLogs') }}</button>
+        <div><button class="button button--secondary" type="button" :disabled="Boolean(maintenance) || running.size > 0" @click="emit('maintain', 'sync-all')">{{ maintenance === 'sync-all' ? t('syncing') : t('syncAll') }}</button><SettingHelp :label="t('syncTitle')" :text="t('syncHelp')" /></div>
+        <div><button class="button button--secondary" type="button" :disabled="Boolean(maintenance)" @click="emit('maintain', 'cleanup')">{{ maintenance === 'cleanup' ? t('cleaning') : t('cleanLogs') }}</button><SettingHelp :label="t('cleanupTitle')" :text="t('cleanExplanation')" /></div>
       </div>
     </template>
     <p v-else class="empty-text">{{ statusLoading ? t('statusLoading') : t('unavailable') }}</p>
+    <slot />
   </section>
 </template>
 
 <style scoped>
-:deep(.memory-summary) { margin-bottom: 18px; }
+:deep(.memory-summary) { margin-top: 22px; }
+.maintenance-actions { flex-wrap: wrap; }
+.maintenance-actions > div { display: flex; align-items: center; }
 </style>

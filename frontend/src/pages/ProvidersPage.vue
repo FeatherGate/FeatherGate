@@ -3,6 +3,9 @@ import { providerText as t } from '../i18n/messages/providers.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api, jsonBody } from '../api.ts'
 import { revisionHeaders } from '../revisionHeaders.ts'
+import { useRecordTarget } from '../useRecordTarget.ts'
+import { useKeyDestination } from '../useKeyDestination.ts'
+import FormField from '../components/FormField.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import PageErrors from '../components/PageErrors.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -36,6 +39,8 @@ const { rows: providers, loading, loadError, load, editing, failures, locked, op
   ]
 })
 
+const { target, missing } = useRecordTarget('provider', providers, loading, loadError, () => void load())
+
 let left = false
 onBeforeUnmount(() => { left = true })
 
@@ -47,6 +52,7 @@ const { openCleanup, cleanupSaving } = cleanup
 
 const urlPreset = ref<UpstreamPresetID>('custom')
 const form = reactive({ name: '', protocol: 'openai' as Protocol, base_url: '', api_key: '', model: '', note: '', auto_sync: true, model_owner: '' })
+const keyWarning = useKeyDestination(form)
 const { dirty, markClean } = useDirty(() => form)
 // The gateway refuses to use a stored key for another server.
 const needsKey = computed(() => {
@@ -168,6 +174,7 @@ onMounted(() => load())
 
     <PageErrors :failures="failures" :load-error="loadError" :error="error" @dismiss="failures.splice($event, 1)" @retry="load()" />
     <PageErrors :failures="enableFailures" load-error="" error="" @dismiss="enableFailures.splice($event, 1)" />
+    <p v-if="missing && target" id="provider-missing" class="inline-warning target-missing" role="status">{{ t('targetMissing', { id: target.id }) }}</p>
     <p v-if="notice" class="inline-warning" role="status">{{ notice }}</p>
     <p v-if="running.has(EVERY)" class="inline-warning" role="status">{{ t(running.get(EVERY) === 'import' ? 'importing' : 'syncingAll') }}</p>
     <section class="panel">
@@ -175,8 +182,8 @@ onMounted(() => load())
         <table>
           <thead><tr><th>{{ t('name') }}</th><th>{{ t('address') }}</th><th>{{ t('credentials') }}</th><th>{{ t('modelRoutes') }}</th><th>{{ t('sync') }}</th><th class="align-right">{{ t('actions') }}</th></tr></thead>
           <tbody>
-            <tr v-for="provider in providers" :key="provider.id">
-              <td><strong>{{ provider.name }}</strong><small v-if="provider.model_owner" class="table-subline">{{ t('owner') }}<code>{{ provider.model_owner }}</code></small><small class="table-subline">{{ provider.note || t('noNotes') }}</small></td>
+            <tr v-for="provider in providers" :key="provider.id" :id="`provider-${provider.id}`" :class="{ 'is-target': target?.id === provider.id }">
+              <td><strong>{{ provider.name }}</strong><small v-if="provider.model_owner" class="table-subline">{{ t('owner') }}<code>{{ provider.model_owner }}</code></small><small v-if="provider.note" class="table-subline">{{ provider.note }}</small></td>
               <td><StatusPill :value="provider.protocol" :label="provider.protocol" /><small class="table-subline mono clip">{{ provider.base_url }}</small></td>
               <td><StatusPill :value="provider.status" /><small class="table-subline mono">{{ provider.api_key_masked || t('notConfigured') }}</small></td>
               <td>{{ provider.model_count ?? 0 }} / {{ provider.route_count ?? 0 }}</td>
@@ -200,26 +207,62 @@ onMounted(() => load())
     </section>
 
     <ModalDialog v-if="editing" :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="editing.record ? t('editTitle') : t('add')" @close="close">
-      <form id="provider-form" class="form-stack" autocomplete="off" @submit.prevent="save">
-        <div class="form-grid">
-          <label>{{ t('name') }}<input v-model.trim="form.name" required :placeholder="t('nameHint')" /></label>
-          <label>{{ t('preset') }}<select v-model="urlPreset" @change="applyURLPreset"><option value="custom">{{ t('custom') }}</option><option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option></select></label>
-        </div>
-        <div class="form-grid">
-          <label>{{ t('protocol') }}<select v-model="form.protocol" @change="urlPreset = 'custom'"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></label>
-          <label>Base URL<input v-model.trim="form.base_url" required type="url" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'" /></label>
-        </div>
-        <label>
-          {{ !editing.record ? 'API Key' : needsKey ? t('reenterKey') : t('replaceKey') }}
-          <input v-model="form.api_key" :required="needsKey" type="password" autocomplete="new-password" spellcheck="false" :placeholder="t('keyHint')" />
-        </label>
-        <label v-if="!editing.record">{{ t('modelName') }}<input v-model.trim="form.model" spellcheck="false" :placeholder="t('modelExample')" /><small>{{ t('modelHint') }}</small></label>
-        <label>{{ t('notes') }}<textarea v-model="form.note" rows="3" :placeholder="t('notesHint')" /></label>
-        <label>{{ t('ownerFilter') }}<input v-model.trim="form.model_owner" maxlength="64" spellcheck="false" :placeholder="t('ownerHint')" /><small>{{ t('ownerRule') }}</small></label>
-        <p v-if="form.model_owner" class="muted">{{ t('ownerChange') }}</p>
-        <label class="toggle-row"><input v-model="form.auto_sync" type="checkbox" /><span><strong>{{ t('schedule') }}</strong><small>{{ t('scheduleHint') }}</small></span></label>
+      <form id="provider-form" class="form-stack editor-form" autocomplete="off" @submit.prevent="save">
+        <fieldset class="form-stack">
+          <legend>{{ t('connection') }}</legend>
+          <div class="form-grid">
+            <FormField :label="t('name')" :help="t('nameHelp')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.name" required :placeholder="t('nameHint')" />
+            </FormField>
+            <FormField :label="t('preset')" :help="t('presetHelp')" v-slot="control">
+              <select v-bind="control" v-model="urlPreset" @change="applyURLPreset">
+                <option value="custom">{{ t('custom') }}</option>
+                <option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
+              </select>
+            </FormField>
+          </div>
+          <div class="form-grid">
+            <FormField :label="t('protocol')" :help="t('protocolHelp')" v-slot="control">
+              <select v-bind="control" v-model="form.protocol" @change="urlPreset = 'custom'">
+                <option value="openai">OpenAI-compatible</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </FormField>
+            <FormField label="Base URL" :help="t('urlHelp')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.base_url" required type="url" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'" />
+            </FormField>
+          </div>
+          <FormField :label="!editing.record?.api_key_masked ? 'API Key' : needsKey ? t('reenterKey') : t('replaceKey')" :help="t('keyHelp')" v-slot="control">
+            <input v-bind="control" v-model="form.api_key" :required="needsKey" type="password" autocomplete="new-password" spellcheck="false" :placeholder="t('keyHint')" />
+          </FormField>
+          <p v-if="keyWarning" class="inline-warning" role="status">{{ keyWarning }}</p>
+          <p v-else-if="editing.record && needsKey" class="inline-warning" role="status">{{ t('serverChanged') }}</p>
+        </fieldset>
+        <fieldset class="form-stack">
+          <legend>{{ t('discovery') }}</legend>
+          <div :class="{ 'form-grid': !editing.record }">
+            <FormField v-if="!editing.record" :label="t('modelName')" :help="t('modelHint')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.model" spellcheck="false" :placeholder="t('modelExample')" />
+            </FormField>
+            <FormField :label="t('ownerFilter')" :help="t('ownerRule')" v-slot="control">
+              <input v-bind="control" v-model.trim="form.model_owner" maxlength="64" spellcheck="false" :placeholder="t('ownerHint')" />
+            </FormField>
+          </div>
+          <p v-if="form.model_owner && form.protocol !== 'openai'" class="inline-warning" role="status">{{ t('ownerUnsupported') }}</p>
+          <p v-else-if="form.model_owner && editing.record" class="inline-warning" role="status">{{ t('ownerChange') }}</p>
+          <FormField toggle :label="t('schedule')" :help="t('scheduleHint')" v-slot="control">
+            <input v-bind="control" v-model="form.auto_sync" type="checkbox" />
+          </FormField>
+        </fieldset>
+        <FormField :label="t('notes')" :help="t('notesHelp')" v-slot="control">
+          <textarea v-bind="control" v-model="form.note" rows="2" :placeholder="t('notesHint')" />
+        </FormField>
       </form>
-      <template #footer><button class="button button--quiet" type="button" @click="close">{{ t('cancel') }}</button><button class="button button--primary" form="provider-form" :disabled="editing.saving">{{ editing.saving ? t('saving') : t('save') }}</button></template>
+      <template #footer>
+        <button class="button button--quiet" type="button" @click="close">{{ t('cancel') }}</button>
+        <button class="button button--primary" form="provider-form" :disabled="editing.saving">{{ editing.saving ? t('saving') : t(editing.record ? 'saveChanges' : 'save') }}</button>
+      </template>
     </ModalDialog>
 
     <ModelsDialog :catalog="catalog" @sync="sync" @cleanup="openCleanup" />

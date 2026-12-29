@@ -18,6 +18,7 @@ export type Maintenance = 'sync-all' | 'cleanup'
 export function useSystemStatus({ errors, clearSuccess, showSuccess }: SettingsFeedback, currentSection: () => SettingsSection) {
   const status = ref<SystemStatus | null>(null)
   const statusLoading = ref(false)
+  const statusStale = ref(false)
   const maintenance = ref<Maintenance | ''>('')
   const startStatus = latest()
 
@@ -28,6 +29,7 @@ export function useSystemStatus({ errors, clearSuccess, showSuccess }: SettingsF
     try {
       const statusData = await api<StatusResponse>('/system/status')
       if (!current()) return
+      statusStale.value = false
       status.value = {
         ...statusData,
         memory_bytes: statusData.memory_bytes ?? statusData.memory_alloc_bytes ?? 0,
@@ -35,7 +37,10 @@ export function useSystemStatus({ errors, clearSuccess, showSuccess }: SettingsF
         next_provider_sync_at: statusData.next_provider_sync_at ?? statusData.next_automatic_sync_at,
       }
     } catch (reason) {
-      if (current()) errors.status = errorNotice(reason)
+      if (current()) {
+        statusStale.value = true
+        errors.status = errorNotice(reason)
+      }
     } finally {
       if (current()) statusLoading.value = false
     }
@@ -56,5 +61,5 @@ export function useSystemStatus({ errors, clearSuccess, showSuccess }: SettingsF
     finally { maintenance.value = '' }
   }
 
-  return { status, statusLoading, maintenance, loadStatus, runMaintenance }
+  return { status, statusLoading, statusStale, maintenance, loadStatus, runMaintenance }
 }

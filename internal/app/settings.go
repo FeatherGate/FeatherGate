@@ -260,15 +260,34 @@ func (v *settingValues) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+func readSettingsDocument(ctx context.Context, db configDB, allowPrivate bool) (settingsDocument, error) {
+	return readSettingsSnapshot(ctx, db, allowPrivate, nil)
+}
+
+func readGatewaySettings(ctx context.Context, db configDB, allowPrivate bool) (gatewaySettings, error) {
+	var d gatewaySettings
+	var err error
+	d.settingsDocument, err = readSettingsSnapshot(ctx, db, allowPrivate, &d.HealthProbes)
+	return d, err
+}
+
 // Read all persisted sections from one SQLite snapshot. The server holds
 // settingsMu while sampling and applying the runtime-only upstream policy.
-func readSettingsDocument(ctx context.Context, db configDB, allowPrivate bool) (settingsDocument, error) {
+func readSettingsSnapshot(ctx context.Context, db configDB, allowPrivate bool, probes *healthProbeSettings) (settingsDocument, error) {
 	d := settingsDocument{AllowPrivateUpstreams: allowPrivate}
 	var timeouts, retention, memory []byte
+	var policy sql.NullString
 	// Older databases may lack the timeout row until their first settings save.
-	if err := db.QueryRowContext(ctx, `SELECT coalesce(t.value_json,'{}'), r.value_json, coalesce((SELECT value_json FROM settings WHERE key='memory_limit_mib'),'0')
-		FROM settings r LEFT JOIN settings t ON t.key='timeouts' WHERE r.key='retention'`).Scan(&timeouts, &retention, &memory); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT coalesce(t.value_json,'{}'), r.value_json, coalesce((SELECT value_json FROM settings WHERE key='memory_limit_mib'),'0'),
+		(SELECT value_json FROM settings WHERE key=?)
+		FROM settings r LEFT JOIN settings t ON t.key='timeouts' WHERE r.key='retention'`, healthProbeSettingKey).Scan(&timeouts, &retention, &memory, &policy); err != nil {
 		return d, err
+	}
+	if probes != nil {
+		var err error
+		if *probes, err = storedHealthProbeSettings(policy); err != nil {
+			return d, err
+		}
 	}
 	if json.Unmarshal(memory, &d.MemoryLimit) != nil || d.MemoryLimit.validate() != nil {
 		return d, invalidConfig("invalid stored memory_limit_mib")
@@ -283,10 +302,14 @@ func readSettingsDocument(ctx context.Context, db configDB, allowPrivate bool) (
 	return d, nil
 }
 
-func (s *Store) patchSettings(ctx context.Context, patch settingsPatch, allowPrivate bool) (settingsDocument, error) {
-	var current settingsDocument
+func (s *Store) patchSettings(ctx context.Context, patch settingsPatch, allowPrivate bool) (gatewaySettings, error) {
+	var current gatewaySettings
 	d := settingsDocument{MemoryLimit: patch.MemoryLimit, Timeouts: patch.Timeouts, Retention: patch.Retention}
-	if d.Timeouts == nil && d.Retention == nil && !d.MemoryLimit.set && patch.AllowPrivateUpstreams == nil {
+	probes := patch.HealthProbes.settings
+	if probes != nil && patch.Revision == "" {
+		return current, invalidConfig("revision is required for health_probes")
+	}
+	if d.Timeouts == nil && d.Retention == nil && !d.MemoryLimit.set && patch.AllowPrivateUpstreams == nil && probes == nil {
 		return current, invalidConfig("at least one setting is required")
 	}
 	if err := validateSettings(d, true); err != nil {
@@ -297,7 +320,7 @@ func (s *Store) patchSettings(ctx context.Context, patch settingsPatch, allowPri
 		return current, err
 	}
 	defer tx.Rollback()
-	current, err = readSettingsDocument(ctx, tx, allowPrivate)
+	current, err = readGatewaySettings(ctx, tx, allowPrivate)
 	if err != nil {
 		return current, err
 	}
@@ -338,6 +361,16 @@ func (s *Store) patchSettings(ctx context.Context, patch settingsPatch, allowPri
 	}
 	if err = putConfigSettings(ctx, tx, d); err != nil {
 		return current, err
+	}
+	if probes != nil {
+		raw, err := json.Marshal(probes)
+		if err != nil {
+			return current, err
+		}
+		if _, err = tx.ExecContext(ctx, upsertSettingSQL, healthProbeSettingKey, string(raw), nowMS()); err != nil {
+			return current, err
+		}
+		current.HealthProbes = *probes
 	}
 	return current, s.commitSettings(ctx, tx, d.Timeouts != nil || d.MemoryLimit.set)
 }

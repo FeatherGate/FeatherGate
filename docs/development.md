@@ -17,7 +17,7 @@
 
 ## 前端验证
 
-控制台默认简体中文。登录页可切换英文，登录后在顶栏或 **Settings → 显示偏好** 中选择语言和显示时区。统计日期、每日额度和定时任务仍按上海时间计算。详见[控制台语言和时间](console-localization.md)。
+控制台默认简体中文。登录页可切换英文，登录后在顶栏或 **设置 → 显示偏好** 中选择语言和显示时区。统计日期、每日额度和定时任务仍按上海时间计算。详见[控制台语言和时间](console-localization.md)。
 
 使用 Node.js 24.19.0。运行 `npm.cmd --prefix frontend ci --ignore-scripts --no-audit --no-fund` 按锁文件重建前端依赖。已有完整依赖缓存时可加 `--offline`。浏览器测试还需要与 `playwright-core` 匹配的 Chromium。首次安装可运行 `node frontend/node_modules/playwright-core/cli.js install chromium`，离线运行前请准备好浏览器缓存。
 

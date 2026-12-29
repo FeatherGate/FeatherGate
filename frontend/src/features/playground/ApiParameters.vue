@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormField from '../../components/FormField.vue'
+import SettingHelp from '../../components/SettingHelp.vue'
 import { playgroundText as t } from '../../i18n/messages/playground.ts'
 // The settings that belong to one API.
 import type { Prompt } from './request.ts'
@@ -20,27 +22,50 @@ function insertExample() {
 </script>
 
 <template>
-  <div v-if="prompt.api === 'transcriptions'" class="form-stack">
-    <div class="field-grid">
-      <label>{{ t('language') }}<input v-model="prompt.language" type="text" :placeholder="t('languageHint')" spellcheck="false"></label>
-      <label>{{ t('responseFormat') }}<select v-model="prompt.response_format" :aria-label="t('responseFormat')"><option value="json">{{ t('jsonDefault') }}</option><option value="text">text</option></select></label>
-    </div>
-    <small class="muted">{{ t('multipart') }}</small>
+  <div v-if="prompt.api === 'transcriptions'" class="form-grid">
+    <FormField :label="t('language')" :help="t('languageHelp')" v-slot="control">
+      <input v-bind="control" v-model="prompt.language" type="text" :placeholder="t('languageHint')" spellcheck="false">
+    </FormField>
+    <FormField :label="t('responseFormat')" :help="t('formatHelp')" v-slot="control">
+      <select v-bind="control" v-model="prompt.response_format">
+        <option value="json">{{ t('jsonDefault') }}</option>
+        <option value="text">text</option>
+      </select>
+    </FormField>
   </div>
-  <div v-else-if="prompt.api === 'decisions'" class="form-stack">
-    <div class="gw-playground-label-row"><label for="gw-playground-questions">{{ t('questionsJSON') }}</label><button type="button" class="button button--small button--secondary" :disabled="Boolean(prompt.questions_json.trim())" @click="insertExample">{{ t('insertExample') }}</button></div>
-    <textarea id="gw-playground-questions" v-model="prompt.questions_json" class="mono" rows="8" spellcheck="false" placeholder='[{"type": "choice", "name": "…", "instructions": "…", "choices": [{"value": "…"}]}]' />
-    <small class="muted">{{ t('questionsHint') }}</small>
-  </div>
-  <div v-else class="form-stack">
-    <small class="muted">{{ t('parametersHint') }}</small>
-    <div v-if="prompt.api === 'responses'" class="form-stack">
-      <div class="field-grid">
-        <label v-for="[field, values] in selects" :key="field">{{ t(field) }}<select v-model="prompt[field]" :aria-label="t(field)"><option value="default">{{ t('defaultOption') }}</option><option v-for="value in values" :key="value" :value="value">{{ value }}</option></select></label>
+  <div v-else-if="prompt.api === 'decisions'" class="form-field">
+    <div class="gw-playground-label-row">
+      <div class="field-heading">
+        <label for="gw-playground-questions">{{ t('questionsJSON') }}</label>
+        <SettingHelp :label="t('questionsJSON')" :text="t('questionsHint')" description-id="gw-playground-questions-help" />
       </div>
-      <label class="toggle-row toggle-row--compact"><input v-model="prompt.store" type="checkbox"><span>{{ t('store') }}</span></label>
-      <label>{{ t('previous') }}<input v-model="prompt.previous_response_id" type="text" placeholder="resp_…" spellcheck="false"></label>
+      <button type="button" class="button button--small button--secondary" :disabled="Boolean(prompt.questions_json.trim())" @click="insertExample">{{ t('insertExample') }}</button>
     </div>
-    <label v-else-if="prompt.stream" class="toggle-row toggle-row--compact"><input v-model="prompt.include_usage" type="checkbox"><span>{{ t('usage') }}</span></label>
+    <textarea id="gw-playground-questions" v-model="prompt.questions_json" aria-describedby="gw-playground-questions-help"
+      class="mono" rows="8" spellcheck="false" placeholder='[{"type": "choice", "name": "…", "instructions": "…", "choices": [{"value": "…"}]}]' />
   </div>
+  <template v-else-if="prompt.api === 'responses'">
+    <div class="form-grid">
+      <FormField v-for="[field, values] in selects" :key="field" :label="t(field)" :help="t(field === 'summary' ? 'summaryHelp' : 'verbosityHelp')" v-slot="control">
+        <select v-bind="control" v-model="prompt[field]">
+          <option value="default">{{ t('defaultOption') }}</option>
+          <option v-for="value in values" :key="value" :value="value">{{ value }}</option>
+        </select>
+      </FormField>
+    </div>
+    <FormField :label="t('previous')" :help="t('previousHelp')" v-slot="control">
+      <input v-bind="control" v-model="prompt.previous_response_id" type="text" placeholder="resp_…" spellcheck="false">
+    </FormField>
+    <FormField toggle :label="t('store')" :help="t('storeHelp')" v-slot="control">
+      <input v-bind="control" v-model="prompt.store" type="checkbox">
+    </FormField>
+    <p v-if="prompt.store" class="inline-warning" role="status">{{ t('storeWarning') }}</p>
+  </template>
+  <FormField v-else-if="prompt.stream" toggle :label="t('usage')" :help="t('usageHelp')" v-slot="control">
+    <input v-bind="control" v-model="prompt.include_usage" type="checkbox">
+  </FormField>
 </template>
+
+<style scoped>
+.gw-playground-label-row { flex-wrap: wrap; }
+</style>
