@@ -125,10 +125,13 @@ test('help indicators use a regular pointer and the alert panel disappears on a 
   let current = [issue()]
   return open('#/dashboard', () => ({ body: { items: [], alerts: current, provider_alerts: [] } }), async ({ page, settled, requests }) => {
     await page.locator('.gw-pages-attention').waitFor()
-    const hint = page.locator('.setting-help').first()
+    assert.deepEqual(await page.locator('main .setting-help').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), [
+      '了解今日请求', '了解今日费用', '了解需要关注',
+    ])
+    const hint = btn(page, '了解需要关注')
     assert.equal(await hint.evaluate(el => getComputedStyle(el).cursor), 'pointer')
     await hint.hover()
-    await page.getByRole('tooltip').waitFor()
+    assert.match(await page.getByRole('tooltip').innerText(), /停止本次线路告警的后续自动验证/)
     await page.keyboard.press('Escape')
     current = []
     await page.clock.runFor(61_000)

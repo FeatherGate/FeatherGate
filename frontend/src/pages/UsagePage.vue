@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { usageText as t } from '../i18n/messages/usage.ts'
-import { businessTimeZone } from '../i18n/time.ts'
+import { localizedError } from '../i18n/core.ts'
+import { businessTimeZone, displayTimeZone } from '../i18n/time.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { api } from '../api.ts'
 import { useLatestRead } from '../useLatestRead.ts'
 import PageHeader from '../components/PageHeader.vue'
-import SettingHelp from '../components/SettingHelp.vue'
-import { bucketSummaries, dimensionOptions, dimensions } from '../features/usage/labels.ts'
+import { dimensionOptions } from '../features/usage/labels.ts'
 import { metrics, type MetricKey } from '../features/usage/metrics.ts'
 import type { Dimension, UsageData } from '../features/usage/types.ts'
 import UsageChart from '../features/usage/UsageChart.vue'
@@ -24,9 +24,8 @@ const metricOptions = computed(() => Object.entries(metrics).map(([key, { label 
 const view = reactive<UsageView>(readView(window.location.hash))
 // Keep a failed refresh of the same query visible. A new query must never
 // combine the previous table's rows with the new grouping or filters.
-const queryKey = computed(() => JSON.stringify({ ...view, sort: undefined, desc: undefined }))
-const last = ref<{ key: string; result: UsageData } | null>(null)
-const data = computed(() => last.value?.key === queryKey.value ? last.value.result : null)
+const queryKey = computed(() => JSON.stringify({ ...view, sort: undefined, desc: undefined, timezone: displayTimeZone.value }))
+const data = shallowRef<UsageData | null>(null)
 const loading = ref(false)
 const error = shallowRef<unknown>()
 const read = useLatestRead()
@@ -51,13 +50,19 @@ function writeHash() {
 
 async function load() {
   const signal = read.start()
-  const key = queryKey.value
+  const zone = displayTimeZone.value
   loading.value = true
   error.value = undefined
   try {
     writeHash()
     const result = await api<UsageData>(`/usage?${usageQuery(view)}`, { signal })
-    if (!signal.aborted) last.value = { key, result }
+    if (signal.aborted) return
+    // Older gateways always grouped results in the gateway's calendar.
+    if ((result.range.timezone ?? businessTimeZone) !== zone) {
+      data.value = null
+      throw localizedError(() => t('wrongZone'))
+    }
+    data.value = result
   } catch (reason) {
     if (!signal.aborted) error.value = reason
   } finally {
@@ -72,7 +77,10 @@ function followHash() {
 }
 
 // Sorting happens in the browser, so it changes the link without a request.
-watch(queryKey, load)
+watch(queryKey, () => {
+  data.value = null
+  void load()
+})
 watch(() => [view.sort, view.desc], writeHash)
 onMounted(() => {
   window.addEventListener('hashchange', followHash)
@@ -83,7 +91,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
 
 <template>
   <div class="gw-usage">
-    <PageHeader :title="t('title')" :description="t('calendar', { zone: businessTimeZone })">
+    <PageHeader :title="t('title')">
       <template #actions><button type="button" class="button button--secondary" @click="load">{{ t('refresh') }}</button></template>
     </PageHeader>
     <UsageToolbar :view="view" :data="data" :loading="loading" @change="change" />
@@ -93,16 +101,10 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
       <UsageComposition :breakdown="data.totals.cost_breakdown" />
       <section class="panel gw-usage-chart-panel">
         <header class="panel-header">
-          <div>
-            <h2>
-              {{ t('trend', { metric: metrics[view.metric].label }) }}
-              <SettingHelp :label="t('trend', { metric: metrics[view.metric].label })" :text="t('trendHelp')" />
-            </h2>
-            <p>{{ view.split ? t('splitHint', { dimension: dimensions[view.split] }) : t('bucketHint', { bucket: bucketSummaries[data.range.bucket] }) }}</p>
-          </div>
+          <h2>{{ t('trend', { metric: metrics[view.metric].label }) }}</h2>
           <div class="gw-usage-controls">
-            <UsageSelect :label="t('metric')" :help="t('metricHelp')" :value="view.metric" :options="metricOptions" @change="selectMetric($event as MetricKey)" />
-            <UsageSelect :label="t('split')" :help="t('splitHelp')" :value="view.split" :options="[['', t('noSplit')], ...dimensionOptions(Object.keys(view.filters))]" @change="change({ split: $event as Dimension | '' })" />
+            <UsageSelect :label="t('metric')" :value="view.metric" :options="metricOptions" @change="selectMetric($event as MetricKey)" />
+            <UsageSelect :label="t('split')" :value="view.split" :options="[['', t('noSplit')], ...dimensionOptions(Object.keys(view.filters))]" @change="change({ split: $event as Dimension | '' })" />
           </div>
         </header>
         <UsageChart :series="data.series" :metric="view.metric" :bucket="data.range.bucket" :split="view.split" :legacy-names="view.legacyNames" @pick="pickSeries" />
@@ -112,8 +114,3 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
     <section v-else-if="loading" class="panel loading-panel">{{ t('loading') }}</section>
   </div>
 </template>
-
-<style scoped>
-.gw-usage-chart-panel h2 { display: flex; align-items: center; gap: 2px; }
-.gw-usage-chart-panel h2 :deep(.setting-help) { margin-block: -4px; }
-</style>

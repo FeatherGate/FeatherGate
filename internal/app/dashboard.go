@@ -12,17 +12,21 @@ func (s *Store) Dashboard(ctx context.Context) (map[string]any, error) {
 }
 
 func (s *Store) dashboardAt(ctx context.Context, now time.Time) (map[string]any, error) {
-	today := usageBucketStart(now, "day", s.shanghai)
-	since := today.AddDate(0, 0, -6)
-	end := today.AddDate(0, 0, 1)
-	out := map[string]any{}
+	return s.dashboardIn(ctx, now.In(s.shanghai))
+}
+
+func (s *Store) dashboardIn(ctx context.Context, now time.Time) (map[string]any, error) {
+	today := reportDay(now, 0)
+	since := reportDay(now, -6)
+	end := reportDay(now, 1)
+	out := map[string]any{"timezone": now.Location().String()}
 	// The numerator, denominator and chart must see the same rows, even if a
 	// reservation or completion commits while we read the dashboard.
 	err := s.withRequestSnapshot(ctx, func(db requestSnapshot) error {
 		if err := db.dashboardTraffic(ctx, today, end, out); err != nil {
 			return err
 		}
-		if err := dashboardRankings(ctx, db, since.UnixMilli(), end.UnixMilli(), out); err != nil {
+		if err := dashboardRankings(ctx, db, since, end, out); err != nil {
 			return err
 		}
 		recent, err := db.listRequestLogs(ctx, LogFilter{Limit: 10})
@@ -50,6 +54,21 @@ func (s *Store) dashboardAt(ctx context.Context, now time.Time) (map[string]any,
 	return out, nil
 }
 
+// Keep indexed scans for the normal contiguous window. When a historical
+// midnight fold crosses an outer boundary, exclude or restore that segment.
+// Only fixed SQL fragments are selected here. All instants are parameters.
+func dashboardWindow(start, end time.Time) (string, []any) {
+	const span = "(started_at>=? AND started_at<?)"
+	args := []any{start.UnixMilli(), end.UnixMilli()}
+	if back, again := midnightFold(start); !back.IsZero() {
+		return "(" + span + " AND NOT " + span + ")", append(args, back.UnixMilli(), again.UnixMilli())
+	}
+	if back, again := midnightFold(end); !back.IsZero() {
+		return "(" + span + " OR " + span + ")", append(args, back.UnixMilli(), again.UnixMilli())
+	}
+	return span, args
+}
+
 func (db requestSnapshot) dashboardTraffic(ctx context.Context, today, end time.Time, out map[string]any) error {
 	// Check only active IDs, including those from before midnight. A handler
 	// awaiting EndRequest may already have persisted its final status.
@@ -57,11 +76,12 @@ func (db requestSnapshot) dashboardTraffic(ctx context.Context, today, end time.
 	if err != nil {
 		return err
 	}
+	window, args := dashboardWindow(today, end)
 	var running, todayRunning int
 	if err := db.QueryRowContext(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE started_at>=? AND started_at<?)
+		SELECT count(*), count(*) FILTER (WHERE `+window+`)
 		FROM request_logs WHERE id IN (SELECT value FROM json_each(?))
-		AND success=0 AND final_error=''`, today.UnixMilli(), end.UnixMilli(), string(ids)).Scan(&running, &todayRunning); err != nil {
+		AND success=0 AND final_error=''`, append(args, string(ids))...).Scan(&running, &todayRunning); err != nil {
 		return err
 	}
 
@@ -72,7 +92,7 @@ func (db requestSnapshot) dashboardTraffic(ctx context.Context, today, end time.
 		SELECT count(*), count(*) FILTER (WHERE success=1),
 		       coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0), sum(cost_nano),
 		       count(*) FILTER (WHERE success=1 AND cost_nano IS NULL)
-		FROM request_logs WHERE started_at>=? AND started_at<?`, today.UnixMilli(), end.UnixMilli()).
+		FROM request_logs WHERE `+window, args...).
 		Scan(&requests, &successes, &input, &output, &cost, &unknownCosts); err != nil {
 		return err
 	}
@@ -100,15 +120,17 @@ func (db requestSnapshot) dashboardTraffic(ctx context.Context, today, end time.
 	// their place, and today's bar reuses the card's totals.
 	days := make([]map[string]any, 7)
 	for i := range days {
-		day := today.AddDate(0, 0, i-6)
+		day := reportDay(today, i-6)
 		var n, in, outputTokens int64
 		if i == 6 {
 			n, in, outputTokens = int64(requests), input, output
-		} else if err := db.QueryRowContext(ctx, `
-			SELECT count(*), coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0)
-			FROM request_logs WHERE started_at>=? AND started_at<?`, day.UnixMilli(), day.AddDate(0, 0, 1).UnixMilli()).
-			Scan(&n, &in, &outputTokens); err != nil {
-			return err
+		} else {
+			window, args := dashboardWindow(day, reportDay(today, i-5))
+			if err := db.QueryRowContext(ctx, `
+				SELECT count(*), coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0)
+				FROM request_logs WHERE `+window, args...).Scan(&n, &in, &outputTokens); err != nil {
+				return err
+			}
 		}
 		days[i] = map[string]any{"day": day.Format(time.DateOnly), "requests": n, "input_tokens": in, "output_tokens": outputTokens}
 	}
@@ -116,14 +138,15 @@ func (db requestSnapshot) dashboardTraffic(ctx context.Context, today, end time.
 	return nil
 }
 
-func dashboardRankings(ctx context.Context, db configDB, since, end int64, out map[string]any) error {
+func dashboardRankings(ctx context.Context, db configDB, since, end time.Time, out map[string]any) error {
+	window, args := dashboardWindow(since, end)
 	// Group by identity even if the client model changed. The window sum
 	// covers all group calls before LIMIT, excluding direct route calls.
 	groups, err := db.QueryContext(ctx, `
 		SELECT g.name, count(*) AS calls, sum(count(*)) OVER ()
 		FROM request_logs l JOIN model_groups g ON g.id=l.model_group_id
-		WHERE l.started_at>=? AND l.started_at<?
-		GROUP BY g.id ORDER BY calls DESC, g.id LIMIT 20`, since, end)
+		WHERE `+window+`
+		GROUP BY g.id ORDER BY calls DESC, g.id LIMIT 20`, args...)
 	if err != nil {
 		return err
 	}
@@ -146,8 +169,8 @@ func dashboardRankings(ctx context.Context, db configDB, since, end int64, out m
 
 	routes, err := db.QueryContext(ctx, `
 		SELECT actual_route_alias, count(*) AS calls
-		FROM request_logs WHERE started_at>=? AND started_at<? AND actual_route_alias<>''
-		GROUP BY actual_route_id, actual_route_alias ORDER BY calls DESC, actual_route_alias, actual_route_id LIMIT 20`, since, end)
+		FROM request_logs WHERE `+window+` AND actual_route_alias<>''
+		GROUP BY actual_route_id, actual_route_alias ORDER BY calls DESC, actual_route_alias, actual_route_id LIMIT 20`, args...)
 	if err != nil {
 		return err
 	}

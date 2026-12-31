@@ -1,6 +1,7 @@
 import { requestsText as t } from '../../i18n/messages/requests.ts'
 import { computed } from 'vue'
 import { localizedError } from '../../i18n/core.ts'
+import { zoneName } from '../../i18n/zoneNames.ts'
 import { wallInstant, wallTime } from '../../i18n/time.ts'
 import { valueLabel } from '../usage/labels.ts'
 import { reservedName } from '../usage/names.ts'
@@ -48,7 +49,7 @@ export function requestQuery(filters: RequestFilters, page: number, pageSize: nu
   else if (filters.status) query.set('success', String(filters.status === 'complete'))
   for (const name of ['from', 'to'] as const) {
     const originalZone = filters[name === 'from' ? 'fromInvalidZone' : 'toInvalidZone']
-    if (originalZone) throw localizedError(() => t('reenterTime', { zone: originalZone }))
+    if (originalZone) throw localizedError(() => t('reenterTime', { zone: zoneName(originalZone) }))
     if (filters[name]) query.set(name, requestTime(filters[name]))
   }
   if (filters.to && filters.end_exclusive) query.set('end_exclusive', 'true')

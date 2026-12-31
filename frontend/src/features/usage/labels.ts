@@ -7,11 +7,6 @@ import { usageText as t } from '../../i18n/messages/usage.ts'
 // Only identifiers are persisted in URLs and sent to the API.
 export const ranges: RangeKey[] = ['today', '24h', '7d', '30d', '90d', 'all', 'custom']
 export const buckets: Array<Bucket | 'auto'> = ['auto', 'hour', 'day', 'week']
-export const bucketSummaries: Record<Bucket, string> = {
-  get hour() { return t('hourly') },
-  get day() { return t('daily') },
-  get week() { return t('weekly') },
-}
 
 export const dimensions: Record<Dimension, string> = {
   key: 'Key', get model() { return t('model') }, route: 'Route', provider: 'Provider',

@@ -1,3 +1,4 @@
+import { exactUSD } from './format.ts'
 import { diagnosticsErrorsText } from './i18n/messages/diagnosticsErrors.ts'
 import { diagnosticsText as t } from './i18n/messages/diagnostics.ts'
 import type { UnfinishedState, AttemptDiagnostics, AttemptReasoning, DeliveryMode, PerformanceMetrics, RequestAttempt, RequestOutcome, RequestReasoning, RequestRecord, StreamDiagnostics, TPSBasis, TPSQuality } from './types.ts'
@@ -198,6 +199,7 @@ const requestDeliveryModes = new Set<DeliveryMode>([...deliveryModes, 'native_re
 
 export function normalizeRequestRecord(item: UnknownRecord): RequestRecord {
   const performance = normalizePerformance(item)
+  const cost = exactUSD(nonnegativeNumber(item.cost_nano)) || null
   if (item.endpoint && requestDeliveryModes.has(item.delivery_mode as DeliveryMode)) performance.delivery_mode = item.delivery_mode as DeliveryMode
   return {
     ...performance,
@@ -219,8 +221,8 @@ export function normalizeRequestRecord(item: UnknownRecord): RequestRecord {
     reasoning_tokens: nonnegativeNumber(item.reasoning_tokens) ?? null,
     reasoning: normalizeRequestReasoning(item.reasoning),
     usage_quality: item.usage_quality === 'real' || item.usage_quality === 'estimated' ? item.usage_quality : 'unknown',
-    cost: typeof item.cost_nano === 'number' ? (item.cost_nano / 1_000_000_000).toFixed(8) : null,
-    cost_quality: typeof item.cost_nano === 'number' ? 'real' : 'unknown',
+    cost,
+    cost_quality: cost === null ? 'unknown' : 'real',
     error_code: text(item.final_error) ?? null,
     diagnostics: normalizeDiagnostics(item.diagnostics),
     attempts: normalizeAttempts(item.attempts),

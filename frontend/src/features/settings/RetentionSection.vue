@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { scheduleTime, selectedZoneName } from '../../i18n/time.ts'
 import { settingsText as t } from '../../i18n/messages/settings.ts'
 import type { GatewaySettings } from './gateway.ts'
 import SettingsIcon from './SettingsIcon.vue'
-import SettingHelp from '../../components/SettingHelp.vue'
 import SettingLabel from '../../components/SettingLabel.vue'
 import SettingsUnavailable from './SettingsUnavailable.vue'
 
@@ -31,8 +31,8 @@ const emit = defineEmits<{ retry: []; save: []; cleanup: [] }>()
         </div>
       </div>
       <div class="setting-row">
-        <div class="setting-label">{{ t('cleanupSchedule') }}<SettingHelp :label="t('cleanupSchedule')" :text="t('cleanExplanation')" /></div>
-        <span>{{ t('daily') }}</span>
+        <div class="setting-label">{{ t('cleanupSchedule') }}</div>
+        <span>{{ t('daily', { time: scheduleTime(4, 10), zone: selectedZoneName }) }}</span>
       </div>
       <p id="retention-effect">{{ t('retentionEffect') }}</p>
       <p v-if="retentionChanged || outdated || saving" class="inline-warning" role="status">{{ t('storedDays') }}{{ outdated || saving ? t('checkSave') : t('saveFirst') }}</p>

@@ -40,9 +40,9 @@ watch(() => props.result, (result) => reveal(Boolean(result?.request_id || image
 
 <template>
   <section ref="panel" class="panel playground-output">
-    <div v-if="!result" class="empty-panel"><span class="empty-mark"><NavIcon name="playground" /></span><strong>{{ t('waiting') }}</strong><p>{{ t('waitingHint') }}</p></div>
+    <div v-if="!result" class="empty-panel"><span class="empty-mark"><NavIcon name="playground" /></span><strong>{{ t('waiting') }}</strong></div>
     <template v-else>
-      <header class="panel-header"><div><p class="eyebrow">{{ t('response') }}</p><h2>{{ imageError ? t('imageIncomplete') : outcome?.label }}</h2></div><RequestOutcome :success="result.success" :diagnostics="result.diagnostics" :show-http="false" /></header>
+      <header class="panel-header"><h2>{{ imageError ? t('imageIncomplete') : outcome?.label }}</h2><RequestOutcome :success="result.success" :diagnostics="result.diagnostics" :show-http="false" /></header>
       <div v-if="result.run_as_key || continuable" class="gw-playground-result-meta">
         <span v-if="result.run_as_key">{{ t('asKey', { name: result.run_as_key }) }}</span>
         <button v-if="continuable" type="button" class="button button--small button--secondary" :disabled="continued" @click="emit('continue')">{{ t('addToHistory') }}</button>

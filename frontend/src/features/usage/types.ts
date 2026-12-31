@@ -74,7 +74,7 @@ export interface UsageRoute {
 }
 
 export interface UsageData {
-  range: { from: string; to: string; bucket: Bucket }
+  range: { from: string; to: string; bucket: Bucket; timezone?: string }
   totals: UsageMetrics
   previous: UsageMetrics
   series: UsageSeries

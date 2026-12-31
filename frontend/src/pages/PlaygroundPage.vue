@@ -83,9 +83,6 @@ const sendLabel = computed(() => {
   return t(conversation.value && prompt.stream ? 'streaming' : 'sending')
 })
 
-const userHelp = computed(() => ({
-  image: t('imagePromptHelp'), chat: t('userHelp'), responses: t('userHelp'), transcriptions: t('transcriptionHelp'), decisions: t('decisionsHelp'),
-}))
 const userLabels = computed(() => ({
   image: t('imagePrompt'), chat: t('user'), responses: t('user'), transcriptions: t('audioPrompt'), decisions: t('decisionsPrompt'),
 }))
@@ -273,14 +270,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <PageHeader eyebrow="API Toolbox" title="Playground" :description="t('description')" />
+    <PageHeader title="Playground" />
     <div class="playground-layout">
       <section class="panel playground-form">
         <form class="form-stack editor-form" autocomplete="off" @submit.prevent="submit">
           <fieldset class="form-stack">
             <legend>{{ t('setup') }}</legend>
             <fieldset>
-              <legend>{{ t('outputMode') }} <SettingHelp :label="t('outputMode')" :text="t('outputHelp')" /></legend>
+              <legend>{{ t('outputMode') }}</legend>
               <div class="segmented segmented--two">
                 <label><input v-model="outputMode" type="radio" name="gw-playground-output" value="text">{{ t('text') }}</label>
                 <label><input v-model="outputMode" type="radio" name="gw-playground-output" value="image">{{ t('generate') }}</label>
@@ -289,7 +286,7 @@ onBeforeUnmount(() => {
               <p v-else-if="image || audio" class="inline-warning">{{ t('clearAttachments') }}</p>
             </fieldset>
             <fieldset>
-              <legend>{{ t('targetType') }} <SettingHelp :label="t('targetType')" :text="creatingImage ? t('imageHelp') : t('targetTypeHelp')" /></legend>
+              <legend>{{ t('targetType') }} <SettingHelp v-if="creatingImage" :label="t('targetType')" :text="t('imageHelp')" /></legend>
               <div class="segmented segmented--three">
                 <label :class="{ 'segmented-disabled': creatingImage }">
                   <input v-model="targetMode" type="radio" name="gw-playground-target" value="temporary" :disabled="creatingImage">{{ t('temporary') }}
@@ -299,7 +296,7 @@ onBeforeUnmount(() => {
               </div>
             </fieldset>
             <div v-if="targetMode === 'temporary'" class="temporary-box">
-              <FormField :label="t('preset')" :help="t('presetHelp')" v-slot="control">
+              <FormField :label="t('preset')" v-slot="control">
                 <select v-bind="control" v-model="urlPreset" @change="applyURLPreset">
                   <option value="custom">{{ t('custom') }}</option>
                   <option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
@@ -308,23 +305,23 @@ onBeforeUnmount(() => {
               <FormField label="Base URL" :help="t('baseHelp')" v-slot="control">
                 <input v-bind="control" v-model.trim="temporary.base_url" required type="url" name="playground_upstream_base_url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'">
               </FormField>
-              <FormField :label="t('protocol')" :help="t('protocolHelp')" v-slot="control">
+              <FormField :label="t('protocol')" v-slot="control">
                 <select v-bind="control" v-model="temporary.protocol">
                   <option value="openai">OpenAI-compatible</option>
                   <option value="anthropic">Anthropic</option>
                   <option value="gemini">Gemini</option>
                 </select>
               </FormField>
-              <FormField :label="t('model')" :help="t('modelHelp')" v-slot="control">
+              <FormField :label="t('model')" v-slot="control">
                 <input v-bind="control" v-model.trim="temporary.model" required spellcheck="false">
               </FormField>
-              <FormField :label="t('temporaryKey')" :help="t('temporaryKeyHelp')" v-slot="control">
+              <FormField :label="t('temporaryKey')" v-slot="control">
                 <input v-bind="control" v-model="temporary.api_key" required type="password" name="playground_temporary_api_key" autocomplete="new-password" data-form-type="other">
               </FormField>
               <div class="privacy-note"><strong>{{ t('sessionOnly') }}</strong><span>{{ t('privacy') }}</span></div>
             </div>
             <template v-else>
-              <FormField :label="t('target')" :help="t(targetMode === 'route' ? 'routeHelp' : 'groupHelp')" v-slot="control">
+              <FormField :label="t('target')" v-slot="control">
                 <select v-bind="control" v-model="targetId" required>
                   <option value="" disabled>{{ t('select') }}</option>
                   <option v-for="option in targetOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
@@ -355,7 +352,7 @@ onBeforeUnmount(() => {
 
           <fieldset class="form-stack">
             <legend>{{ t('inputSection') }}</legend>
-            <FormField :label="userLabels[mode]" :help="userHelp[mode]" v-slot="control">
+            <FormField :label="userLabels[mode]" v-slot="control">
               <textarea v-bind="control" v-model="prompt.user" :rows="mode === 'transcriptions' ? 2 : 4" :placeholder="userPlaceholders[mode]" />
             </FormField>
             <AttachmentInput v-if="mode !== 'image' && mode !== 'transcriptions'" :label="t('imageInput')"
@@ -372,11 +369,11 @@ onBeforeUnmount(() => {
               @select="selectAudio($event)" @remove="audio = null">
               <audio :src="dataURL(audio)" controls preload="metadata" />
             </AttachmentInput>
-            <FormField v-if="creatingImage || conversation" :label="t('system')" :help="t('systemHelp')" v-slot="control">
+            <FormField v-if="creatingImage || conversation" :label="t('system')" v-slot="control">
               <textarea v-bind="control" v-model="prompt.system" rows="2" />
             </FormField>
-            <FormField v-if="conversation" :label="t('historyOptional')" :help="t('historyHelp')" v-slot="control">
-              <textarea v-bind="control" v-model="prompt.history_json" rows="2" spellcheck="false" placeholder="[]" />
+            <FormField v-if="conversation" :label="t('historyOptional')" v-slot="control">
+              <textarea v-bind="control" v-model="prompt.history_json" rows="2" spellcheck="false" placeholder='[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]' />
             </FormField>
             <ApiParameters v-if="mode === 'decisions' || mode === 'transcriptions'" :prompt="prompt" />
           </fieldset>
@@ -384,7 +381,7 @@ onBeforeUnmount(() => {
           <fieldset v-if="creatingImage" class="form-stack">
             <legend>{{ t('imageOptions') }}</legend>
             <div class="form-grid">
-              <FormField :label="t('aspectRatio')" :help="t('ratioHelp')" v-slot="control">
+              <FormField :label="t('aspectRatio')" v-slot="control">
                 <select v-bind="control" v-model="prompt.aspect_ratio">
                   <option value="">{{ t('default') }}</option>
                   <option v-for="ratio in imageAspectRatios" :key="ratio" :value="ratio">{{ ratio }}</option>
@@ -401,16 +398,16 @@ onBeforeUnmount(() => {
           <fieldset v-else-if="conversation" class="form-stack">
             <legend>{{ t('settings') }} <SettingHelp :label="t('settings')" :text="t('parametersHint')" /></legend>
             <div class="form-grid sampling">
-              <FormField label="Temperature" :help="t('temperatureHelp')" v-slot="control">
+              <FormField label="Temperature" v-slot="control">
                 <input v-bind="control" v-model="prompt.temperature" type="number" min="0" max="2" step="0.1" :placeholder="t('default')">
               </FormField>
-              <FormField label="Top P" :help="t('topPHelp')" v-slot="control">
+              <FormField label="Top P" v-slot="control">
                 <input v-bind="control" v-model="prompt.top_p" type="number" min="0" max="1" step="0.05" :placeholder="t('default')">
               </FormField>
-              <FormField label="Max Tokens" :help="t('tokensHelp')" v-slot="control">
+              <FormField label="Max Tokens" v-slot="control">
                 <input v-bind="control" v-model="prompt.max_tokens" type="number" min="1" :placeholder="t('default')">
               </FormField>
-              <FormField :label="t('reasoning')" :help="t('reasoningHint')" v-slot="control">
+              <FormField :label="t('reasoning')" v-slot="control">
                 <select v-bind="control" v-model="prompt.reasoning">
                   <option value="default">{{ t('defaultOption') }}</option>
                   <option v-for="effort in visibleEfforts" :key="effort" :value="effort">{{ effort === 'none' ? t('reasoningOff') : effort }}</option>
@@ -430,7 +427,7 @@ onBeforeUnmount(() => {
                 <FormField label="Tools JSON" :help="t('toolsHelp')" v-slot="control">
                   <textarea v-bind="control" v-model="prompt.tools_json" rows="5" spellcheck="false" :placeholder="mode === 'responses' ? '[{&quot;type&quot;:&quot;function&quot;,&quot;name&quot;:&quot;weather&quot;,&quot;parameters&quot;:{}}]' : '[{&quot;type&quot;:&quot;function&quot;,&quot;function&quot;:{&quot;name&quot;:&quot;weather&quot;,&quot;parameters&quot;:{}}}]'" />
                 </FormField>
-                <FormField :label="t('toolChoice')" :help="t('choiceHelp')" v-slot="control">
+                <FormField :label="t('toolChoice')" v-slot="control">
                   <input v-bind="control" v-model="prompt.tool_choice" spellcheck="false" placeholder="auto / required">
                 </FormField>
               </template>
@@ -440,9 +437,10 @@ onBeforeUnmount(() => {
             </div>
           </details>
           <div class="playground-send">
+            <p id="playground-charge">{{ t('charge') }}</p>
             <p v-if="targetMode === 'temporary' && keyWarning" class="inline-warning" role="status">{{ keyWarning }}</p>
             <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-            <button class="button button--primary button--block" type="submit" :disabled="loading || reading || (creatingImage && !targetOptions.length)">{{ sendLabel }}</button>
+            <button class="button button--primary button--block" type="submit" aria-describedby="playground-charge" :disabled="loading || reading || (creatingImage && !targetOptions.length)">{{ sendLabel }}</button>
           </div>
         </form>
       </section>
@@ -463,6 +461,7 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 .playground-send p { margin: 0 0 8px; max-height: 14dvh; overflow: auto; overflow-wrap: anywhere; }
+#playground-charge { font-size: 13px; color: var(--amber); }
 .playground-send .button { min-height: 39px; font-size: 14px; }
 .playground-form :deep(:is(input, textarea, button, select, summary)) { scroll-margin-block: 80px; }
 @media (max-height: 570px) {

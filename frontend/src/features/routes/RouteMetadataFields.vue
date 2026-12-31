@@ -11,22 +11,38 @@ const props = defineProps<{ form: RouteForm; legend: string; creating?: boolean;
 const emit = defineEmits<{ edit: [field: InheritedField]; restore: [] }>()
 
 const capabilities = [
-  ['text_conversation', 'conversation', 'conversationHelp'],
-  ['streaming', 'stream', 'streamHelp'],
-  ['tools', 'tools', 'toolsHelp'],
-  ['reasoning', 'reasoning', 'reasoningHelp'],
-  ['input_image', 'image', 'imageHelp'],
-  ['input_audio', 'audio', 'audioInputHelp'],
-  ['output_image', 'imageGeneration', 'imageGenerationHelp'],
+  ['text_conversation', 'conversation'],
+  ['streaming', 'stream'],
+  ['tools', 'tools'],
+  ['reasoning', 'reasoning'],
+  ['input_image', 'image'],
+  ['input_audio', 'audio'],
+  ['output_image', 'imageGeneration'],
 ] as const
 const limits = [
-  ['context_window_tokens', 'windowTokens', 'windowHelp'],
-  ['max_output_tokens', 'outputTokens', 'outputLimitHelp'],
+  ['context_window_tokens', 'windowTokens'],
+  ['max_output_tokens', 'outputTokens'],
 ] as const
 
-function withSource(help: string, field: InheritedField) {
-  const source = props.notes[field]?.source
-  return source ? help + '\n' + t('source', { source }) : help
+const mapping = [
+  ['reasoning_efforts', 'levels'],
+  ['reasoning_effort_map', 'levelMapping'],
+] as const
+
+// Keep mixed sources attributable without repeating a button on every field.
+function withSources(help: string, fields: typeof capabilities | typeof limits | typeof mapping) {
+  const bySource = new Map<string, string[]>()
+  for (const [field, label] of fields) {
+    const source = props.notes[field]?.source
+    if (!source) continue
+    const labels = bySource.get(source) ?? []
+    labels.push(t(label))
+    bySource.set(source, labels)
+  }
+  const sources = Array.from(bySource, ([source, labels]) => labels.length === fields.length
+    ? t('source', { source })
+    : t('fieldSources', { source, labels: labels.join(t('separator')) }))
+  return [help, ...sources].join('\n')
 }
 
 function editEffort(effort: ReasoningEffort) {
@@ -40,13 +56,16 @@ function editEffort(effort: ReasoningEffort) {
 
 <template>
   <fieldset class="form-stack">
-    <legend>{{ legend }} <SettingHelp :label="legend" :text="creating ? t('discoveryHelp') : t('overridesHint')" /></legend>
+    <legend>
+      {{ legend }}
+      <SettingHelp :label="legend" :text="withSources(t(creating ? 'discoveryHelp' : 'overridesHint') + ' ' + t('conversationHelp'), capabilities)" />
+    </legend>
     <div class="restore-row">
       <span>{{ creating ? t('restoreNew') : t('restoreEdit') }}</span>
       <button class="button button--small button--secondary" type="button" @click="emit('restore')">{{ t('restore') }}</button>
     </div>
     <div class="form-grid form-grid--four">
-      <FormField v-for="[field, label, help] in capabilities" :key="field" :label="t(label)" :help="withSource(t(help), field)" :note="notes[field]?.badge" v-slot="control">
+      <FormField v-for="[field, label] in capabilities" :key="field" :label="t(label)" :note="notes[field]?.badge" v-slot="control">
         <select v-bind="control" v-model="form[field]" @change="emit('edit', field)">
           <option value="supported">{{ t('supported') }}</option>
           <option value="unsupported">{{ t('unsupported') }}</option>
@@ -56,16 +75,16 @@ function editEffort(effort: ReasoningEffort) {
     </div>
   </fieldset>
   <fieldset class="form-stack">
-    <legend>{{ t('capacity') }}</legend>
+    <legend>{{ t('capacity') }} <SettingHelp :label="t('capacity')" :text="withSources(t('capacityHelp'), limits)" /></legend>
     <div class="form-grid">
-      <FormField v-for="[field, label, help] in limits" :key="field" :label="t(label)" :help="withSource(t(help), field)" :note="notes[field]?.badge" v-slot="control">
+      <FormField v-for="[field, label] in limits" :key="field" :label="t(label)" :note="notes[field]?.badge" v-slot="control">
         <input v-bind="control" v-model="form[field]" type="number" min="1" step="1" :placeholder="t('optionalUnknown')" @input="emit('edit', field)">
       </FormField>
     </div>
   </fieldset>
   <fieldset class="form-stack">
-    <legend>{{ t('mapping') }} <SettingHelp :label="t('mapping')" :text="t('mappingHelp')" /></legend>
-    <FormField toggle :label="t('setLevels')" :help="withSource(t('levelsHint'), 'reasoning_efforts')" v-slot="control">
+    <legend>{{ t('mapping') }} <SettingHelp :label="t('mapping')" :text="withSources(t('mappingHelp'), mapping)" /></legend>
+    <FormField toggle :label="t('setLevels')" v-slot="control">
       <input v-bind="control" v-model="form.reasoning_efforts_known" type="checkbox" @change="emit('edit', 'reasoning_efforts')">
     </FormField>
     <div class="effort-options">
@@ -77,8 +96,7 @@ function editEffort(effort: ReasoningEffort) {
     <p v-if="!form.reasoning_efforts_known" class="field-help" role="status">{{ t('unknownEfforts') }}</p>
     <p v-else-if="!form.supported_reasoning_efforts.length" class="inline-warning" role="status">{{ t('emptyLevels') }}</p>
     <div v-if="form.supported_reasoning_efforts.length" class="form-grid">
-      <FormField v-for="effort in form.supported_reasoning_efforts" :key="effort" :label="t('upstream', { effort })"
-        :help="withSource(t('mapLevelHelp', { effort }), 'reasoning_effort_map')" v-slot="control">
+      <FormField v-for="effort in form.supported_reasoning_efforts" :key="effort" :label="t('upstream', { effort })" v-slot="control">
         <select v-bind="control" v-model="form.reasoning_effort_map[effort]" @change="emit('edit', 'reasoning_effort_map')">
           <option v-for="target in reasoningEfforts" :key="target" :value="target">{{ target }}</option>
         </select>

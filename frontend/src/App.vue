@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { language } from './i18n/core.ts'
 import { commonText as t } from './i18n/messages/common.ts'
+import { syncColumnPreference } from './features/requests/columnPreferences.ts'
+import { refreshLocalZone, selectedZoneName, syncTimeZone } from './i18n/time.ts'
 import DisplayPreferences from './components/DisplayPreferences.vue'
 import ModalDialog from './components/ModalDialog.vue'
 import { api, configureAuth, jsonBody, refreshSession, resetSession } from './api'
@@ -162,10 +164,18 @@ async function bootstrap() {
 
 onMounted(() => {
   window.addEventListener('hashchange', readHash)
+  window.addEventListener('storage', syncColumnPreference)
+  window.addEventListener('storage', syncTimeZone)
+  window.addEventListener('focus', refreshLocalZone)
   void bootstrap()
 })
 
-onBeforeUnmount(() => window.removeEventListener('hashchange', readHash))
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', readHash)
+  window.removeEventListener('storage', syncColumnPreference)
+  window.removeEventListener('storage', syncTimeZone)
+  window.removeEventListener('focus', refreshLocalZone)
+})
 </script>
 
 <template>
@@ -206,9 +216,10 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', readHash))
         <button class="menu-button" type="button" :aria-label="t('openNav')" @click="mobileOpen = true">☰</button>
         <div><span>{{ t('console') }}</span><strong>{{ pageLabel }}</strong></div>
         <div class="topbar__account">
-          <button class="display-trigger" type="button" :aria-label="t('display')" :title="t('display')" aria-haspopup="dialog" @click="displayOpen = true">
+          <button class="display-trigger" type="button" :aria-label="t('display')" :title="t('display') + ' · ' + selectedZoneName" aria-haspopup="dialog" @click="displayOpen = true">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>
-            <span>{{ language === 'en' ? 'EN' : '中文' }}</span>
+            <span class="display-language">{{ language === 'en' ? 'EN' : '中文' }}</span>
+            <span class="display-city" data-current-zone>{{ selectedZoneName }}</span>
           </button>
           <div class="account-badge">{{ user.username.slice(0, 2).toUpperCase() }}</div>
           <span><strong :title="user.username">{{ user.username }}</strong><small>{{ t('admin') }}</small></span>

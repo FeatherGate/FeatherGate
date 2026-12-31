@@ -108,7 +108,12 @@ func (s *Server) adminRequests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) {
-	q, err := ParseUsageQuery(r.URL.Query(), time.Now(), s.store.shanghai)
+	values, err := reportParams(r, "invalid_usage_query")
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	q, err := ParseUsageQuery(values, time.Now(), s.store.shanghai)
 	if err != nil {
 		writeAPIError(w, err)
 		return

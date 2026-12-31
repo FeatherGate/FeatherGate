@@ -1,7 +1,7 @@
 import { computed } from 'vue'
 import { language } from '../../i18n/core.ts'
 import { usageText as t } from '../../i18n/messages/usage.ts'
-import { businessTimeZone } from '../../i18n/time.ts'
+import { displayTimeZone, repeatedTime, utcOffset } from '../../i18n/time.ts'
 import type { Bucket, Dimension, UsageSeries } from './types.ts'
 import { OTHER } from './labels.ts'
 import { metrics, type MetricKey } from './metrics.ts'
@@ -19,18 +19,22 @@ export function seriesColor(value: string, index: number, split: Dimension | '',
   return (split && fixedColors[split]?.[value]) || palette[index % palette.length]
 }
 
-// Bucket starts are business-calendar boundaries, independent of display time.
+// Keep the actual minute for zones with partial-hour clock changes.
 const bucketDate = computed(() => new Intl.DateTimeFormat('en-US', {
-  timeZone: businessTimeZone,
+  timeZone: displayTimeZone.value,
   month: language.value === 'en' ? 'short' : '2-digit',
   day: language.value === 'en' ? 'numeric' : '2-digit',
-  hour: '2-digit', hourCycle: 'h23',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }))
 
 export function bucketLabel(start: string, bucket: Bucket, long = false): string {
   const parts = Object.fromEntries(bucketDate.value.formatToParts(new Date(start)).map((part) => [part.type, part.value]))
   const day = language.value === 'en' ? `${parts.month} ${parts.day}` : `${parts.month}-${parts.day}`
-  if (bucket === 'hour') return long ? `${day} ${parts.hour}:00` : `${parts.hour}:00`
+  if (bucket === 'hour') {
+    const clock = `${parts.hour}:${parts.minute}`
+    const ms = Date.parse(start)
+    return [long && day, clock, repeatedTime(ms) && utcOffset(displayTimeZone.value, ms)].filter(Boolean).join(' ')
+  }
   return bucket === 'week' && long ? t('weekOf', { date: day }) : day
 }
 
@@ -101,7 +105,12 @@ export function chartLayout({ series, metric: metricKey, bucket, split, width: a
   const x = (index: number) => plot.left + slot * (index + 0.5)
   const y = (value: number) => plot.top + plot.height - ((value - bottom) / (top - bottom)) * plot.height
   const empty = !buckets.length || (!signed && peak === 0)
-  const labelEvery = Math.max(1, Math.ceil(buckets.length / Math.max(1, Math.floor(plot.width / 64))))
+  const labelWidth = bucket === 'hour' ? 84 : 64
+  const labelEvery = Math.max(1, Math.ceil(buckets.length / Math.max(1, Math.floor(plot.width / labelWidth))))
+  const labels = buckets.flatMap(({ start }, index) => {
+    if (index % labelEvery) return []
+    return [{ x: Math.min(x(index), width - labelWidth / 2), text: bucketLabel(start, bucket) }]
+  })
 
   const bars = empty || !metric.additive ? [] : buckets.flatMap((_, index) => {
     let positive = 0
@@ -131,7 +140,7 @@ export function chartLayout({ series, metric: metricKey, bucket, split, width: a
   return {
     width, height, plot, empty, groups, totals, bars, lines, x, signed,
     ticks: ticks.map((value, index) => ({ value, y: y(value), label: tickLabels[index] })),
-    labels: buckets.flatMap(({ start }, index) => (index % labelEvery ? [] : [{ x: x(index), text: bucketLabel(start, bucket) }])),
+    labels,
     slots: buckets.map((_, index) => ({ x: plot.left + slot * index, width: slot })),
   }
 }

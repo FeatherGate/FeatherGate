@@ -3,6 +3,7 @@
 // phones always show cards. Cards name each value with data-label, copied from the table head.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
+const props = defineProps<{ scrollOnDesktop?: boolean }>()
 const root = ref<HTMLElement | null>(null)
 let observer: MutationObserver | undefined
 let frame = 0
@@ -21,8 +22,8 @@ function layout() {
       }
     }
   }
-  if (!wrap.classList.contains('gw-cards')) naturalWidth = table.scrollWidth
-  wrap.classList.toggle('gw-cards', window.innerWidth <= 760 || naturalWidth > wrap.clientWidth + 1)
+  if (!props.scrollOnDesktop && !wrap.classList.contains('gw-cards')) naturalWidth = table.scrollWidth
+  wrap.classList.toggle('gw-cards', window.innerWidth <= 760 || (!props.scrollOnDesktop && naturalWidth > wrap.clientWidth + 1))
 }
 
 function schedule() {
@@ -38,7 +39,7 @@ function remeasure() {
 onMounted(() => {
   // Rows are often components of their own, so this component's updates do not cover them.
   observer = new MutationObserver(schedule)
-  observer.observe(root.value!, { childList: true, subtree: true })
+  observer.observe(root.value!, { childList: true, characterData: props.scrollOnDesktop, subtree: true })
   window.addEventListener('resize', remeasure)
   schedule()
 })

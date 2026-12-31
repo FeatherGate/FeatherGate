@@ -27,8 +27,6 @@ export const playgroundOutputText = defineMessages({
   imageMissing: ['生图未完成：上游没有返回图片。请核对模型与 Route 的图片输出能力；返回的文字仍显示在下方。', 'The upstream service returned no image. Check image output support for the model and route. Any returned text is shown below.'],
   imageFailed: ['生图请求失败，未生成图片。请查看下方的失败原因与路由诊断。', 'Image generation failed. Check the error and routing diagnostics below.'],
   waiting: ['等待请求', 'Waiting for a request'],
-  waitingHint: ['发送后会在这里显示回答、实际使用的线路和用量。上游流式输出也会等到接收完毕后再展示。', 'After a test, see the answer, route and usage here. Even streamed replies appear once the response is complete.'],
-  response: ['测试结果', 'Response'],
   modelResponse: ['模型回复', 'Model response'],
   fallbackCount: ['额外尝试', 'Retries'],
   fallbackHelp: ['包括在原线路重试和切换备用线路。展开逐次诊断可以查看每次尝试的状态和失败原因。', 'Retries may use the same route or a fallback route. Expand the diagnostics for each attempt to check the result.'],

@@ -266,7 +266,7 @@ test('provider rows show credentials, counts and the last sync failure', () => p
 }, async ({ page, rows }) => {
   assert.deepEqual(await rows(), [
     ['provider-one同步来源：team-a主线路', 'openaihttps://one.invalid/v1', '就绪sk-…one1', '3 / 2', '12/20 04:00下次 12/21 04:00', '模型同步编辑删除'],
-    ['provider-two', 'openaihttps://one.invalid/v1', '待配置未配置', '3 / 2', `同步失败 12/20 04:00${'x'.repeat(159)}…下次 12/21 04:00`, '模型同步编辑删除'],
+    ['provider-two', 'openaihttps://one.invalid/v1', '待配置未配置', '3 / 2', `同步失败 12/20 04:00${'x'.repeat(159)}…`, '模型同步编辑删除'],
   ])
   assert.deepEqual(await page.locator('.summary-strip > div').allTextContents(), ['Provider 总数2', '已就绪1', '每日自动同步1', '同步失败1'])
 }))

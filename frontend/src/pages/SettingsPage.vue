@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { noticeText } from '../i18n/notice.ts'
 import { settingsText as t } from '../i18n/messages/settings.ts'
+import { columnPickerText } from '../i18n/messages/columnPicker.ts'
+import ColumnPicker from '../features/requests/ColumnPicker.vue'
+import SettingHelp from '../components/SettingHelp.vue'
 import DisplayPreferences from '../components/DisplayPreferences.vue'
 import { computed, onMounted, watch } from 'vue'
 import PageErrors from '../components/PageErrors.vue'
@@ -93,10 +96,19 @@ onMounted(() => {
         @save="changeCredentials"
       />
       <ConfigSection v-else-if="section === 'config'" :transfer="transfer" :saving="saving" />
-      <section v-else-if="section === 'display'" class="panel settings-section settings-narrow">
-        <h2><SettingsIcon name="display" />{{ commonText('display') }}</h2>
-        <DisplayPreferences in-settings />
-      </section>
+      <div v-else-if="section === 'display'" class="display-sections settings-narrow">
+        <section class="panel settings-section">
+          <h2><SettingsIcon name="display" />{{ commonText('display') }}</h2>
+          <DisplayPreferences in-settings />
+        </section>
+        <section class="panel settings-section" data-log-columns>
+          <h2>
+            <SettingsIcon name="columns" />{{ columnPickerText('heading') }}
+            <SettingHelp :label="columnPickerText('heading')" :text="columnPickerText('help')" />
+          </h2>
+          <ColumnPicker />
+        </section>
+      </div>
       <StatusSection
         v-else :status="status" :status-loading="statusLoading" :stale="statusStale" :maintenance="maintenance"
         @refresh="refreshStatus" @maintain="runMaintenance"

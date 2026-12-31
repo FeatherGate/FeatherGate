@@ -12,8 +12,8 @@ after(() => browser?.close())
 const settings = { revision: 's', timeouts: { request_body: 90, connect: 5, failover_after: 60, max_duration: 0, stream_idle: 240 }, retention: { metadata_days: 90 }, allow_private_upstreams: false }
 const conflict = { status: 409, body: { error: { code: 'config_conflict', message: 'Configuration changed.' } } }
 const fixtures = {
-  'GET /dashboard': () => ({ body: {
-    today_requests: 4, today_running: 4, running: 5, today_success_rate: null,
+  'GET /dashboard': ({ query }) => ({ body: {
+    timezone: query.timezone, today_requests: 4, today_running: 4, running: 5, today_success_rate: null,
     recent: { items: [runningRow()] }, group_share: [], route_usage: [], days: [],
   } }),
   'GET /keys': list(key({ name: 'user-key' })), 'GET /keys/reasoning-models': list(), 'GET /model-groups': list(),
@@ -73,16 +73,13 @@ test('language selection on sign-in keeps both fields and localizes a stable err
     ])
     assert.match(await recovery.innerText(), /GATEWAY_DB/)
     await verifyLayout(page)
-    await page.getByRole('button', { name: '了解管理员密码' }).click()
-    assert.match(await page.getByRole('tooltip').innerText(), /随机密码/)
-    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('.login-card .setting-help').count(), 0)
+    assert.match(await recovery.innerText(), /admin.*随机密码/)
     await password.fill('not-a-secret')
     await username.fill('operator')
     await button(page, 'English').click()
     assert.equal(await page.title(), 'FeatherGate admin console')
-    await page.getByRole('button', { name: 'About Admin password' }).click()
-    assert.match(await page.getByRole('tooltip').innerText(), /random password/)
-    await page.keyboard.press('Escape')
+    assert.match(await recovery.innerText(), /admin.*random password/)
     assert.match(await recovery.innerText(), /GATEWAY_DB/)
     await verifyLayout(page)
     assert.equal(await page.locator('meta[name=description]').getAttribute('content'), await page.title())
@@ -100,16 +97,20 @@ test('language selection on sign-in keeps both fields and localizes a stable err
   } }))
 
 for (const viewport of [desktop, mobile]) {
-  test('local preferences persist without changing Shanghai reporting windows at ' + viewport.width, () =>
+  test('time zone preferences persist and change reporting windows at ' + viewport.width, () =>
     open('#/dashboard', async ({ page, requests, settled }) => {
       await page.locator('.metric-card').first().waitFor()
       await settled()
       await verifyWordmark(page, '.sidebar')
-      const count = requests.length
+      const dashboards = () => requests.filter(r => r.path === '/dashboard')
       assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
+      assert.equal(await page.locator('[data-current-zone]').innerText(), '上海')
+      assert.equal(dashboards()[0].query.timezone, 'Asia/Shanghai')
       await preferences(page, 'en', 'UTC')
       await settled()
-      assert.equal(requests.length, count)
+      assert.equal(dashboards().length, 2)
+      assert.equal(dashboards().at(-1).query.timezone, 'UTC')
+      assert.doesNotMatch(await page.locator('main').innerText(), /上海|Shanghai/)
       assert.equal(await page.locator('html').getAttribute('lang'), 'en')
       const card = await page.locator('.metric-card').first().innerText()
       assert.match(card, /4 running/)
@@ -118,20 +119,25 @@ for (const viewport of [desktop, mobile]) {
       await verifyLayout(page)
       await page.reload()
       await page.getByRole('heading', { name: 'Gateway overview' }).waitFor()
-      assert.equal(await page.locator('.sidebar__footer small').textContent(), 'UTC')
+      assert.equal(await page.locator('[data-current-zone]').innerText(), 'UTC')
       assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ['gateway.console.language', 'gateway.console.timeZone'])
       await page.evaluate(() => { location.hash = '#/usage?range=today' })
       await page.locator('.gw-usage-kpi').first().waitFor()
       const reports = () => requests.filter(r => r.path === '/usage')
-      assert.equal(reports()[0].query.from, '2026-12-19T16:00:00.000Z')
+      assert.equal(reports()[0].query.timezone, 'UTC')
+      assert.equal(reports()[0].query.from, '2026-12-20T00:00:00.000Z')
       const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Export CSV').click()])
       const csv = await readFile(await download.path(), 'utf8')
       assert.ok(csv.includes('Cost USD') && csv.includes('4.250000001'))
       assert.doesNotMatch(csv, /\p{Script=Han}/u)
       await preferences(page, 'zh-CN', 'local')
       await settled()
-      assert.equal(reports().length, 1)
-      assert.match(await page.locator('.gw-usage-range-text').innerText(), /America\/New_York/)
+      assert.equal(reports().length, 2)
+      assert.equal(reports()[1].query.timezone, 'America/New_York')
+      assert.equal(reports()[1].query.from, '2026-12-20T05:00:00.000Z')
+      assert.equal(await page.locator('[data-current-zone]').innerText(), '纽约')
+      assert.match(await page.locator('.gw-usage-range-text').innerText(), /05:30/)
+      assert.doesNotMatch(await page.locator('main').innerText(), /上海|Shanghai|America\/New_York|GMT|\.000/)
       await verifyLayout(page)
     }, { viewport }))
 
@@ -275,12 +281,48 @@ test('stored read errors keep translated instructions on a language change', () 
     assert.equal(requests.filter(r => r.path === '/keys').length, 1)
   }, { routes: { 'GET /settings': () => ({ body: {} }), 'GET /keys': () => ({ status: 502 }) } }))
 
+test('time zone picker translates every city and keeps the selected zone when switching language', () =>
+  open('#/settings', async ({ page }) => {
+    await page.locator('.topbar .display-trigger').click()
+    const modal = page.getByRole('dialog')
+    const picker = modal.locator('[data-preference=zone]')
+    const lang = modal.locator('[data-preference=language]')
+    assert.equal(await lang.getAttribute('aria-describedby'), null)
+    assert.equal(await modal.locator('.setting-help').count(), 1)
+    const entries = () => picker.locator('optgroup:last-child option').evaluateAll(options =>
+      options.map(o => [o.value, o.textContent]))
+    const cities = await entries()
+    assert.deepEqual(cities.map(([id]) => id).sort(), await page.evaluate(() => Intl.supportedValuesOf('timeZone').sort()))
+    assert.equal(new Set(cities.map(([, text]) => text)).size, cities.length)
+    for (const [id, text] of cities) assert.match(text, /^\p{Script=Han}+（UTC[+\d:-]*）$/u, id)
+    assert.equal(await picker.locator('option[value="local"]').textContent(), '本地 · 纽约（UTC-5）')
+    await picker.selectOption('America/St_Johns')
+    const current = page.locator('[data-current-zone]')
+    assert.equal(await current.innerText(), '圣约翰斯')
+    await lang.selectOption('en')
+    const english = await entries()
+    assert.deepEqual(english.map(([id]) => id).sort(), cities.map(([id]) => id).sort())
+    for (const [id, text] of english) assert.doesNotMatch(text, /[\p{Script=Han}_]/u, id)
+    assert.equal(await current.innerText(), "St. John's")
+    assert.equal(await picker.inputValue(), 'America/St_Johns')
+    await lang.selectOption('zh-CN')
+    assert.equal(await picker.locator('option:checked').innerText(), '圣约翰斯（UTC-3:30）')
+    assert.equal(await current.innerText(), '圣约翰斯')
+    await button(modal, '完成').click()
+    await button(page.locator('.settings-nav'), '显示偏好').click()
+    const inline = page.locator('.settings-content [data-preference=zone]')
+    assert.equal(await inline.inputValue(), 'America/St_Johns')
+    assert.deepEqual(await inline.locator('optgroup:last-child option').allTextContents(), cities.map(([, text]) => text))
+    await verifyLayout(page)
+  }, { viewport: mobile }))
+
 test('an IANA name can be entered even when it is missing from the suggestions', () =>
   open('#/settings', async ({ page }) => {
     await page.locator('.topbar .display-trigger').click()
     const form = page.getByRole('dialog')
     await button(form, '了解显示时区').click()
-    assert.match(await page.getByRole('tooltip').innerText(), /Asia\/Shanghai/)
+    assert.match(await page.getByRole('tooltip').innerText(), /不会改变每日额度/)
+    assert.match(await form.locator('[data-preference=zone] option:checked').innerText(), /上海（UTC\+8）/)
     await page.keyboard.press('Escape')
     assert.equal(await form.isVisible(), true)
     await form.locator('summary').click()
@@ -292,7 +334,7 @@ test('an IANA name can be entered even when it is missing from the suggestions',
     await button(form, '应用时区').click()
     assert.match(await form.locator('.read-only-box').innerText(), /16:15:00/)
     await button(form, '完成').click()
-    assert.equal(await page.locator('.sidebar__footer small').textContent(), 'Asia/Kathmandu')
+    assert.equal(await page.locator('[data-current-zone]').innerText(), '加德满都')
   }))
 
 test('a customized build uses the selected server label in both languages', async () => {
@@ -321,3 +363,158 @@ test('a customized build uses the selected server label in both languages', asyn
     scratch.remove()
   }
 })
+
+test('display preferences and log shortcut share the same selection without touching gateway or filter drafts', () =>
+  open('#/settings', async ({ page, requests, settled }) => {
+    const nav = page.locator('.settings-nav')
+    const content = page.locator('.settings-content')
+    const timeout = content.getByLabel('连接超时', { exact: true })
+    await timeout.fill('17')
+    await button(nav, '显示偏好').click()
+    const panel = content.locator('[data-log-columns]')
+    assert.equal(await panel.locator('input[type=checkbox]').count(), 19)
+    await panel.locator('[data-column-id=tps]').check()
+    await panel.locator('[data-column-id=cost]').uncheck()
+    await button(nav, '网关设置').click()
+    assert.equal(await timeout.inputValue(), '17')
+    await page.evaluate(() => { location.hash = '#/requests' })
+    const row = page.locator('.gw-req-row')
+    await row.locator('[data-column=tps]').waitFor()
+    assert.equal(await row.locator('[data-column=cost]').count(), 0)
+    await page.locator('[data-column-toggle]').click()
+    await page.locator('[data-column-id=cost]').check()
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => { location.hash = '#/settings' })
+    await button(nav, '显示偏好').click()
+    await panel.locator('[data-column-id=cost]:checked').waitFor()
+    await panel.locator('[data-column-id=tps]:checked').waitFor()
+    await content.locator('[data-preference=language]').selectOption('en')
+    await panel.getByRole('heading', { name: /Request log columns/ }).waitFor()
+    assert.doesNotMatch(await panel.innerText(), /\p{Script=Han}/u)
+    await panel.locator('[data-column-reset]').click()
+    assert.equal(await panel.locator('[data-column-id=tps]').isChecked(), false)
+    await settled()
+    assert.ok(requests.every(r => r.method === 'GET'))
+  }, { viewport: mobile }))
+
+test('a live log follows another tab’s display choices without extra reads, including reset', () =>
+  open('#/requests', async ({ page, requests, settled, context }) => {
+    const settingsTab = await context.newPage()
+    settingsTab.setDefaultTimeout(6000)
+    try {
+      const row = page.locator('.gw-req-row')
+      await row.waitFor()
+      const count = () => requests.filter(r => r.path === '/requests').length
+      const first = count()
+      await settingsTab.goto(new URL('#/settings', page.url()).href)
+      await button(settingsTab.locator('.settings-nav'), '显示偏好').click()
+      const panel = settingsTab.locator('[data-log-columns]')
+      await panel.locator('[data-column-id=firstText]').check()
+      await row.locator('[data-column=firstText]').waitFor()
+      await page.locator('[data-column-toggle]').click()
+      await page.locator('[data-column-id=cost]').uncheck()
+      await panel.locator('[data-column-id=cost]:not(:checked)').waitFor()
+      await panel.locator('[data-column-reset]').click()
+      await row.locator('[data-column=cost]').waitFor()
+      await row.locator('[data-column=firstText]').waitFor({ state: 'detached' })
+      await settled()
+      assert.equal(count(), first)
+      assert.equal(requests.some(r => r.method === 'PATCH'), false)
+    } finally {
+      await settingsTab.close()
+    }
+  }))
+
+for (const viewport of [mobile, desktop]) {
+  test('a long English outcome remains readable in the log at ' + viewport.width, () =>
+    open('#/requests', async ({ page }) => {
+      const status = page.locator('td[data-column=result] .status-pill')
+      await status.waitFor()
+      await preferences(page, 'en')
+      assert.match(await status.innerText(), /disconnected after completion signal/i)
+      await until(async () => assert.ok(await status.evaluate(el => {
+        const td = el.closest('td')
+        return el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= td.getBoundingClientRect().right + 1
+      })))
+    }, { viewport, routes: { 'GET /requests': list(requestRow({ success: false, diagnostics: {
+      version: 1, request_outcome: 'completed_then_closed',
+    } })) } }))
+}
+
+test('a new dashboard calendar discards an older response and refuses an incompatible result', async () => {
+  let unblock
+  const pending = new Promise(resolve => { unblock = resolve })
+  const lookup = async req => {
+    if (req.query.timezone === 'UTC') await pending
+    const { body } = fixtures['GET /dashboard'](req)
+    body.today_requests = req.query.timezone === 'Asia/Tokyo' ? 147 : 32
+    if (req.query.timezone === 'Asia/Hong_Kong') body.timezone = 'UTC'
+    return { body }
+  }
+  await open('#/dashboard', async ({ page, requests, settled }) => {
+    const total = page.locator('.metric-card > strong').first()
+    await until(async () => assert.equal(await total.textContent(), '32'))
+    try {
+      await preferences(page, null, 'UTC')
+      await until(() => assert.ok(requests.some(r => r.path === '/dashboard' && r.query.timezone === 'UTC')))
+      assert.equal(await total.count(), 0)
+      await preferences(page, null, 'Asia/Tokyo')
+      await until(async () => assert.equal(await total.textContent(), '147'))
+    } finally { unblock() }
+    await settled()
+    assert.equal(await total.textContent(), '147')
+    assert.equal(await page.locator('[data-current-zone]').textContent(), '东京')
+    await preferences(page, null, 'Asia/Hong_Kong')
+    await settled()
+    assert.equal(await total.count(), 0)
+    assert.match(await page.getByRole('alert').innerText(), /时区/)
+  }, { routes: { 'GET /dashboard': lookup } })
+})
+
+test('custom dates, calendar labels and log instants stay consistent across tabs', () =>
+  open('#/usage?range=custom&from=2026-12-02&to=2026-12-31', async ({ page, requests, context }) => {
+    const zone = page.locator('[data-current-zone]')
+    const caption = page.locator('.gw-usage-range-text')
+    const getReport = () => requests.filter(r => r.path === '/usage').at(-1)?.query
+    await caption.waitFor()
+    assert.deepEqual([await zone.innerText(), await caption.innerText()], ['上海', '截至 14:56'])
+    assert.equal(getReport().from, '2026-12-01T16:00:00.000Z')
+    const other = await context.newPage()
+    other.setDefaultTimeout(6500)
+    try {
+      await other.goto(new URL('#/requests', page.url()).href)
+      await other.locator('.gw-req-row').first().waitFor()
+      await preferences(other, null, 'Asia/Tokyo')
+      await until(async () => assert.equal(await caption.textContent(), '截至 15:56'))
+      assert.equal(getReport().timezone, 'Asia/Tokyo')
+      assert.equal(getReport().from, '2026-12-01T15:00:00.000Z')
+      assert.equal(getReport().to, '2026-12-31T06:56:38.333Z')
+      assert.equal(await zone.innerText(), '东京')
+      assert.doesNotMatch(await page.locator('main').innerText(), /上海|Shanghai|Asia\/Tokyo|GMT\+|不含结束时刻/)
+      assert.equal(await page.locator('input[type=date]').first().inputValue(), '2026-12-02')
+      const report = getReport()
+      await page.locator('.gw-usage-table tbody a').first().click()
+      await page.locator('.gw-req-row').first().waitFor()
+      assert.equal(await page.locator('.request-time input').first().inputValue(), '2026-12-02T00:00')
+      assert.equal(await page.locator('.request-time input').last().inputValue(), '2026-12-31T15:56:38.333')
+      const q = requests.filter(r => r.path === '/requests').at(-1).query
+      assert.deepEqual([q.from, q.to, q.end_exclusive], [report.from, report.to, 'true'])
+    } finally { await other.close() }
+  }, { now: '2026-12-31T06:56:38.333Z' }))
+
+test('a picker left mounted refreshes offsets on focus and canonicalizes typed aliases', () =>
+  open('#/settings', async ({ page }) => {
+    await button(page.locator('.settings-nav'), '显示偏好').click()
+    const zone = page.locator('.settings-content [data-preference=zone]')
+    const option = zone.locator('option[value="America/St_Johns"]')
+    assert.match(await option.innerText(), /UTC-3:30/)
+    await page.clock.setFixedTime(new Date('2026-03-08T05:40:00Z'))
+    await zone.focus()
+    await until(async () => assert.match(await option.innerText(), /UTC-2:30/))
+    await page.locator('.zone-entry summary').click()
+    await page.getByLabel('IANA 时区名称').fill('asia/tokyo')
+    await button(page, '应用时区').click()
+    assert.equal(await zone.inputValue(), 'Asia/Tokyo')
+    assert.equal(await zone.locator('option:checked').innerText(), '东京（UTC+9）')
+    assert.equal(await page.locator('[data-current-zone]').innerText(), '东京')
+  }, { now: '2026-03-08T05:20:00Z' }))

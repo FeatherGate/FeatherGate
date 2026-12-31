@@ -16,6 +16,8 @@
   color: var(--gw-ink-2);
   cursor: pointer;
 }
+.display-trigger .display-city { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; }
+.display-trigger .display-language { padding-right: 7px; border-right: 1px solid var(--line-strong); }
 .display-trigger:hover { color: var(--accent-dark); background: var(--accent-soft); }
 .display-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .login-tools { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
@@ -32,6 +34,8 @@
   .topbar > div:first-of-type strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .topbar__account { gap: 5px; flex-shrink: 0; }
   .topbar .display-trigger { padding: 6px 8px; }
+  .topbar .display-language { display: none; }
+  .topbar .display-city { max-width: min(12ch, 21vw); }
   :lang(en) .metric-card { min-width: 0; overflow-wrap: anywhere; }
   :lang(en) .button { white-space: normal; }
 }

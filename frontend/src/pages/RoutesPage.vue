@@ -66,7 +66,7 @@ onMounted(() => load())
 
 <template>
   <div>
-    <PageHeader class="routes-header" eyebrow="Gateway / Routes" title="Routes / Models" :description="t('description')">
+    <PageHeader class="routes-header" title="Routes / Models">
       <template #actions>
         <input v-model="search" class="search-input" type="search" :placeholder="t('search')" :aria-label="t('search')">
         <select v-model="provider" class="gw-pricing-provider-filter" :aria-label="t('filter')"><option value="">{{ t('all') }}</option><option v-for="name in providers" :key="name" :value="name">{{ name }}</option></select>
@@ -83,7 +83,6 @@ onMounted(() => load())
       <details class="editor-more card-guide">
         <summary>{{ t('cardGuide') }}</summary>
         <p>{{ t('statusHelp') }}</p>
-        <p>{{ t('pricesHelp') }}</p>
         <p>{{ t('capabilityHint') }}</p>
       </details>
       <TableWrap>
@@ -93,7 +92,7 @@ onMounted(() => load())
               <th>{{ t('modelHeading') }}</th>
               <th>{{ t('status') }} <SettingHelp :label="t('status')" :text="t('statusHelp')" /></th>
               <th class="gw-num">{{ t('context') }}</th>
-              <th>{{ t('prices') }} <SettingHelp :label="t('prices')" :text="t('pricesHelp')" /></th>
+              <th>{{ t('prices') }}</th>
               <th>{{ t('capabilities') }} <SettingHelp :label="t('capabilities')" :text="t('capabilityHint')" /></th>
               <th class="align-right">{{ t('actions') }}</th>
             </tr>

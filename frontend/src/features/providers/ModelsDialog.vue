@@ -47,7 +47,7 @@ function formatTokenCount(value?: number | null) {
     <div v-if="modelError" class="page-error"><p class="form-error" role="alert">{{ modelError }}</p><button class="button button--small button--secondary" type="button" :disabled="modelLoading || busy(shownProvider.id)" @click="loadModels()">{{ t('reload') }}</button></div>
     <p v-if="modelNotice || enabledNotice" class="inline-warning" role="status">{{ modelNotice || enabledNotice }}</p>
     <form class="form-stack editor-form manual-model" autocomplete="off" @submit.prevent="addManualModel">
-      <FormField :label="t('manualName')" :help="t('manualHint')" v-slot="control">
+      <FormField :label="t('manualName')" v-slot="control">
         <input v-bind="control" v-model.trim="manualModel" required spellcheck="false" :placeholder="t('modelExample')" />
       </FormField>
       <button class="button button--secondary" type="submit" :disabled="busy(shownProvider.id)">{{ running.get(shownProvider.id) === 'add' ? t('adding') : t('addManual') }}</button>

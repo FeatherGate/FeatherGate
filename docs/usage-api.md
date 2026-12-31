@@ -33,8 +33,10 @@ const routes = { 'GET /usage': () => ({ body }) }
 
 ## 查询与时间
 
-- 时间参数 `from`、`to` 使用 RFC 3339，要求 `from < to`。默认从上海时间 29 天前的零点到现在。若全库首条请求在区间内部，起点会改为那一天的上海零点。以响应 `range` 为准。Go 会省去尾部的零，例如 `.000Z` 会输出为 `Z`。按时间点比较。
-- `bucket=auto` 在跨度不超过 48 小时时按小时，不超过 180 天时按天，更长按周。也可指定 `hour`、`day`、`week`。桶起点使用上海时区，周一为周起点，最多 1500 桶。前一期长度与本期相同，`previous_to` 等于本期起点。
+- `timezone` 指定报表时区，支持 IANA 名称（如 `Asia/Tokyo`）、`UTC` 和固定偏移（如 `%2B05:45`）。无效或重复值返回 400。响应用 `range.timezone` 标明实际时区。只影响本次报表，不改变其他用户、额度和定时任务。
+- 时间参数 `from`、`to` 使用 RFC 3339，要求 `from < to`。默认从报表日历 29 天前的零点到现在。显式传入时区时，正常查询保留原始边界。控制台选择“全部”会传入起止时间和 `all_time=true`，允许跳过首条请求前的空白日。单独传这个标记不会把默认 30 天扩展到全部历史。
+- 为兼容旧调用，不传 `timezone` 时仍按上海时间，并沿用原有按库中首条请求所在日调整起点的行为。以响应 `range` 为准。Go 会省去尾部的零，例如 `.000Z` 会输出为 `Z`。按时间点比较。
+- `bucket=auto` 在跨度不超过 48 小时时按小时，不超过 180 天时按天，更长按周。也可指定 `hour`、`day`、`week`。桶起点使用所选时区。按天或周汇总时使用本地日历边界，周一为周起点。按小时汇总时区分夏令时回拨的两个同名小时。通常最多 1500 桶。前一期长度与本期相同，`previous_to` 等于本期起点。
 - `group` 默认 `route`。可选不同的 `group2` 和图表拆分维度 `split`。`top` 默认 6，可取 1 到 12。接口省略 `metric` 时按 `requests` 排名，现有控制台显式传 `cost`。非法分组、时间或粒度等返回 HTTP 400 和 `invalid_usage_query`。
 - 可按 `key`、`model`、`route`、`provider`、`source`、`cost_type`、`outcome`、`endpoint`、`delivery`、`stream_outcome`、`effort`、`failure_kind` 分组、拆分或筛选。页面地址中的 `f.model` 对应 API 参数 `model`，多个筛选取交集。每个筛选只发送一次。
 - 新控制台请求 `/usage` 及其跳转到 `/requests` 的链接均使用 `end_exclusive=true`，按请求开始时刻采用 `[from, to)`。例如查询 12 月 20 日，把上界设为 21 日零点，该毫秒属于下一天。上一期为 `[previous_from, from)`。数据库精度为毫秒，比较时把半开区间的两个边界向上取到最近的可表示毫秒。
@@ -76,7 +78,7 @@ const routes = { 'GET /usage': () => ({ body }) }
 
 `GET /admin/api/dashboard` 的 `running` 包含跨午夜请求，`today_running` 只计今天发起的请求。`today_finished` 为今日总数扣除今日进行中，`today_successes` 与 `today_incomplete` 之和等于已结束数。无已结束记录时 `today_success_rate` 为 null。网关重启前遗留的中断请求计入未完整结束。
 
-近七天覆盖今天及之前六个上海自然日，空日补零。模型组排行榜最多返回 20 项，占比分母 `group_total` 包含榜外调用，限仍能关联到现有组的请求。直接请求 Route 以及已删除组的失联记录不计入分母。
+概览同样接受 `timezone`，省略时默认上海，响应顶层 `timezone` 标明生效时区。近七天覆盖该时区今天及之前六个自然日，空日补零。模型组排行榜最多返回 20 项，占比分母 `group_total` 包含榜外调用，限仍能关联到现有组的请求。直接请求 Route 以及已删除组的失联记录不计入分母。
 
 ## 哪些字段缺省，哪些返回空值
 

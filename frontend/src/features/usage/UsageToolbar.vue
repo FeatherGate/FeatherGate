@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { usageText as t } from '../../i18n/messages/usage.ts'
-import { displayTimeZone, formatBound } from '../../i18n/time.ts'
-import { computed, ref } from 'vue'
-import { formatNumber } from '../../format.ts'
+import { calendarDate } from '../../i18n/time.ts'
+import { computed, ref, useId } from 'vue'
+import { formatClock, formatNumber } from '../../format.ts'
 import { buckets, dimensions, filterDimensions, ranges, valueLabel } from './labels.ts'
 import type { Dimension, UsageData } from './types.ts'
 import SettingHelp from '../../components/SettingHelp.vue'
@@ -12,13 +12,16 @@ import { chooseRange, withFilter, type UsageView } from './view.ts'
 const props = defineProps<{ view: UsageView; data: UsageData | null; loading: boolean }>()
 const emit = defineEmits<{ change: [change: Partial<UsageView>] }>()
 
-const help = {
-  key: 'keyHelp', model: 'modelHelp', route: 'routeHelp', provider: 'providerHelp', source: 'sourceHelp',
-  cost_type: 'billingHelp', outcome: 'outcomeHelp', failure_kind: 'failureHelp', effort: 'effortHelp',
-  endpoint: 'endpointHelp', delivery: 'deliveryHelp', stream_outcome: 'streamHelp',
-} as const
+const endHelpId = useId()
 
-const bucketOptions = computed(() => buckets.map((key): [string, string] => [key, t(key)]))
+const bucketOptions = computed(() => buckets.map((key): [string, string] => [
+  key, key === 'auto' && props.view.bucket === key && props.data ? t('autoBucket', { bucket: t(props.data.range.bucket) }) : t(key),
+]))
+// Completed custom days already have a visible end date. Their exclusive
+// response boundary falls on the next local date.
+const showCutoff = computed(() => props.data && (
+  props.view.range !== 'custom' || !props.view.to || props.view.to >= calendarDate(Date.parse(props.data.range.to))
+))
 const active = computed(() => Object.keys(props.view.filters).length)
 const expanded = ref<boolean>()
 // A shared or drilled-down view should reveal what is being filtered.
@@ -55,33 +58,32 @@ function setDate(name: 'from' | 'to', event: Event) {
         >{{ t(value) }}</button>
       </div>
       <div v-if="view.range === 'custom'" class="gw-usage-dates">
+        <span class="date-from" aria-hidden="true">{{ t('from') }}</span>
         <input type="date" :value="view.from" :aria-label="t('start')" :max="view.to || undefined" @change="setDate('from', $event)">
         <span>{{ t('to') }}</span>
-        <input type="date" :value="view.to" :aria-label="t('end')" :min="view.from || undefined" @change="setDate('to', $event)">
+        <input type="date" :value="view.to" :aria-label="t('end')" :aria-describedby="endHelpId" :min="view.from || undefined" @change="setDate('to', $event)">
+        <SettingHelp :label="t('end')" :text="t('endHelp')" :description-id="endHelpId" />
       </div>
-      <UsageSelect :label="t('interval')" :help="t('intervalHelp')" :value="view.bucket" :options="bucketOptions" @change="emit('change', { bucket: $event as UsageView['bucket'] })" />
-      <span v-if="data" class="gw-usage-range-text">{{ t('bounds', { from: formatBound(data.range.from), to: formatBound(data.range.to), zone: displayTimeZone }) }}</span>
+      <UsageSelect :label="t('interval')" :value="view.bucket" :options="bucketOptions" @change="emit('change', { bucket: $event as UsageView['bucket'] })" />
       <span v-if="loading" class="gw-usage-loading" role="status">{{ t('updating') }}</span>
-    </div>
-    <div class="gw-usage-filters">
+      <span v-else-if="data && showCutoff" class="gw-usage-range-text">{{ t('asOf', { time: formatClock(data.range.to) }) }}</span>
       <div class="usage-filters-heading">
         <button type="button" class="text-button filter-expander" :aria-expanded="showFilters"
           aria-controls="usage-filter-fields" @click="expanded = !showFilters">{{ t('filters') }}</button>
-        <SettingHelp :label="t('filters')" :text="t('filtersHelp')" />
+        <SettingHelp v-if="showFilters" :label="t('filters')" :text="t('filtersHelp')" />
         <button v-if="active" type="button" class="text-button gw-usage-clear" @click="emit('change', { filters: {} })">{{ t('clear', { n: active }) }}</button>
       </div>
-      <div id="usage-filter-fields" :hidden="!showFilters">
-        <UsageSelect
-          v-for="{ dimension, current, options } in filters"
-          :key="dimension"
-          :label="dimensions[dimension]"
-          :help="t(help[dimension])"
-          :value="current"
-          :options="options"
-          :active="!!current"
-          @change="setFilter(dimension, $event)"
-        />
-      </div>
+    </div>
+    <div id="usage-filter-fields" :hidden="!showFilters">
+      <UsageSelect
+        v-for="{ dimension, current, options } in filters"
+        :key="dimension"
+        :label="dimensions[dimension]"
+        :value="current"
+        :options="options"
+        :active="!!current"
+        @change="setFilter(dimension, $event)"
+      />
     </div>
   </section>
 </template>
@@ -93,16 +95,23 @@ function setDate(name: 'from' | 'to', event: Event) {
   width: 100%;
   align-items: end;
   gap: 12px 18px;
-  padding-bottom: 6px;
+  padding-block: 12px 6px;
+  border-top: 1px solid var(--gw-line-soft);
 }
 #usage-filter-fields .gw-usage-select { min-width: 0; justify-content: space-between; }
 #usage-filter-fields :deep(select) { flex: 1; width: 100%; max-width: none; }
-.usage-filters-heading { display: flex; align-items: center; flex-basis: 100%; gap: 2px; font-size: 14px; }
+.usage-filters-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 2px; font-size: 14px; }
 .usage-filters-heading :deep(.setting-help) { margin-block: -4px; }
-.usage-filters-heading .gw-usage-clear { margin-left: auto; }
-.gw-usage-range-text { overflow-wrap: anywhere; }
+.usage-filters-heading .gw-usage-clear { margin-left: 10px; }
 .gw-usage-dates { max-width: 100%; }
 .gw-usage-dates input { min-width: 0; }
+.date-from { display: none; }
+@media (max-width: 420px) {
+  .gw-usage-dates { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; }
+  .gw-usage-dates input { grid-column: 2; width: 100%; }
+  .gw-usage-dates span { grid-column: 1; }
+  .date-from { display: inline; }
+}
 @media (max-width: 1220px) {
   #usage-filter-fields:not([hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -110,8 +119,10 @@ function setDate(name: 'from' | 'to', event: Event) {
   #usage-filter-fields:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
 @media (max-width: 760px) {
-  .gw-usage-toolbar-row .gw-usage-select { flex: 1 1 100%; }
-  .gw-usage-filters { align-items: stretch; row-gap: 12px; }
+  .gw-usage-toolbar-row .gw-usage-select { flex: 1 1 140px; }
+  .gw-usage-range-text, .gw-usage-loading { align-self: flex-end; line-height: 30px; }
+  .usage-filters-heading { flex-basis: 100%; }
+  .usage-filters-heading .gw-usage-clear { margin-left: auto; }
   .gw-usage-ranges button { padding-inline: 2px; }
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scheduleTime, selectedZoneName } from '../i18n/time.ts'
 import { localizedError } from '../i18n/core.ts'
 import { keyText as t } from '../i18n/messages/keys.ts'
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -204,7 +205,7 @@ onMounted(() => load())
 
 <template>
   <div>
-    <PageHeader eyebrow="Gateway / Access" :title="t('title')" :description="t('description')">
+    <PageHeader :title="t('title')">
       <template #actions><button class="button button--primary" type="button" @click="openCreate">{{ t('create') }}</button></template>
     </PageHeader>
     <PageErrors :failures="failures" :load-error="loadError" error="" @dismiss="failures.splice($event, 1)" @retry="load()" />
@@ -230,10 +231,10 @@ onMounted(() => load())
         <fieldset class="form-stack">
           <legend>{{ t('basic') }}</legend>
           <div class="form-grid">
-            <FormField :label="t('name')" :help="t('nameHelp')" v-slot="control">
+            <FormField :label="t('name')" v-slot="control">
               <input v-bind="control" v-model.trim="form.name" required :placeholder="t('nameHint')" />
             </FormField>
-            <FormField toggle :label="t('enabled')" :help="t('enabledHint')" v-slot="control">
+            <FormField toggle :label="t('enabled')" v-slot="control">
               <input v-bind="control" v-model="form.enabled" type="checkbox" />
             </FormField>
           </div>
@@ -267,26 +268,29 @@ onMounted(() => load())
         </fieldset>
 
         <fieldset class="form-stack">
-          <legend>{{ t('requestLimits') }}</legend>
+          <legend>
+            {{ t('requestLimits') }}
+            <SettingHelp :label="t('requestLimits')" :text="t('limitsHelp', { time: scheduleTime(0), zone: selectedZoneName })" description-id="key-limits-help" />
+          </legend>
           <div class="form-grid">
-            <FormField :label="t('rpm')" :help="t('rpmHelp')" v-slot="control">
-              <input v-bind="control" v-model="form.rpm_limit" type="number" min="1" :placeholder="t('blankUnlimited')" />
+            <FormField :label="t('rpm')" v-slot="control">
+              <input v-bind="control" v-model="form.rpm_limit" aria-describedby="key-limits-help" type="number" min="1" :placeholder="t('blankUnlimited')" />
             </FormField>
-            <FormField :label="t('dailyQuota')" :help="t('dailyHelp')" v-slot="control">
-              <input v-bind="control" v-model="form.daily_limit" type="number" min="1" :placeholder="t('blankUnlimited')" />
+            <FormField :label="t('dailyQuota')" v-slot="control">
+              <input v-bind="control" v-model="form.daily_limit" aria-describedby="key-limits-help" type="number" min="1" :placeholder="t('blankUnlimited')" />
             </FormField>
           </div>
         </fieldset>
 
         <fieldset class="form-stack">
           <legend>{{ t('content') }}</legend>
-          <FormField toggle :label="t('saveContent')" :help="t('saveContentHint')" v-slot="control">
+          <FormField toggle :label="t('saveContent')" :help="form.save_content ? t('retentionHelp') : t('saveContentHint')" v-slot="control">
             <input v-bind="control" v-model="form.save_content" type="checkbox" />
           </FormField>
           <template v-if="form.save_content">
             <p class="inline-warning">{{ t('contentRisk') }}</p>
             <div class="form-grid">
-              <FormField :label="t('retention')" :help="t('retentionHelp')" v-slot="control">
+              <FormField :label="t('retention')" v-slot="control">
                 <select v-bind="control" v-model="form.retention_mode">
                   <option value="1">{{ t('day') }}</option>
                   <option v-for="days in ['3', '7', '30', '90']" :key="days" :value="days">{{ t('days', { days }) }}</option>
@@ -294,7 +298,7 @@ onMounted(() => load())
                   <option value="forever">{{ t('forever') }}</option>
                 </select>
               </FormField>
-              <FormField v-if="form.retention_mode === 'custom'" :label="t('customDays')" :help="t('customHelp')" v-slot="control">
+              <FormField v-if="form.retention_mode === 'custom'" :label="t('customDays')" v-slot="control">
                 <input v-bind="control" v-model="form.custom_retention_days" type="number" min="1" required />
               </FormField>
             </div>
@@ -317,10 +321,10 @@ onMounted(() => load())
               <label v-for="model in candidateModels" :key="model.id"><input v-model="selectedReasoningModels" type="checkbox" :value="model.id" /><span><strong class="mono">{{ model.id }}</strong><small>{{ t(model.kind === 'group' ? 'group' : 'route') }}</small></span></label>
               <p v-if="!candidateModels.length" class="empty-text">{{ unconfiguredModels.length ? t('noMatch') : t('noCandidates') }}</p>
             </div>
-            <div class="key-reasoning-picker-actions"><small>{{ t('addedHint') }}</small><button class="button button--small button--quiet" type="button" @click="addingModels = false">{{ t('cancel') }}</button><button class="button button--small button--primary" type="button" :disabled="!selectedCandidates.length" @click="addModelSettings">{{ t('addSelected', { count: selectedCandidates.length }) }}</button></div>
+            <div class="key-reasoning-picker-actions"><button class="button button--small button--quiet" type="button" @click="addingModels = false">{{ t('cancel') }}</button><button class="button button--small button--primary" type="button" :disabled="!selectedCandidates.length" @click="addModelSettings">{{ t('addSelected', { count: selectedCandidates.length }) }}</button></div>
           </div>
           <div v-if="policyModels.length" class="key-reasoning-configured">
-            <h3>{{ t('configured', { count: policyModels.length }) }} <SettingHelp :label="t('effort')" :text="t('forceHint')" /></h3>
+            <h3>{{ t('configured', { count: policyModels.length }) }}</h3>
             <label>{{ t('searchConfigured') }}<input v-model="configuredSearch" type="search" :placeholder="t('searchName')" @keydown.enter.prevent /></label>
             <div class="key-reasoning-model-list">
               <div v-for="model in configuredModels" :key="model.id" class="key-reasoning-model" :class="{ 'key-reasoning-model--inactive': !model.applicable }">
@@ -345,6 +349,7 @@ onMounted(() => load())
 .segmented label:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
 .selection-list--models, .key-reasoning-configured { margin-top: 0; }
 .selection-list strong, .key-reasoning-model-name { overflow-wrap: anywhere; }
+.key-reasoning-picker-actions { justify-content: flex-end; }
 .key-reasoning-actions {
   display: flex;
   flex-wrap: wrap;
@@ -353,5 +358,4 @@ onMounted(() => load())
   gap: 10px;
   font-size: 0.83rem;
 }
-.key-reasoning-configured h3 { display: flex; flex-wrap: wrap; align-items: center; }
 </style>

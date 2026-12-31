@@ -106,7 +106,7 @@ onMounted(() => load())
 
 <template>
   <div>
-    <PageHeader eyebrow="Gateway / Fallback" title="Model Groups" :description="t('description')">
+    <PageHeader title="Model Groups">
       <template #actions><button class="button button--primary" type="button" @click="openCreate">{{ t('create') }}</button></template>
     </PageHeader>
     <PageErrors :failures="failures" :load-error="loadError" :error="error" @dismiss="failures.splice($event, 1)" @retry="load()" />
@@ -114,7 +114,7 @@ onMounted(() => load())
     <div class="group-grid">
       <article v-for="group in groups" :key="group.id" class="panel group-card">
         <header>
-          <div><p class="eyebrow">PUBLIC MODEL ID</p><h2>{{ group.name }}</h2></div>
+          <h2>{{ group.name }}</h2>
           <StatusPill :value="group.enabled" />
         </header>
         <p v-if="group.public_visible === false" class="inline-warning">{{ t('hidden') }}</p>
@@ -132,7 +132,7 @@ onMounted(() => load())
         <footer>
           <div class="order-action">
             <button class="text-button" type="button" :disabled="locked(group.id)" @click="suggest(group)">{{ t('suggest') }}</button>
-            <SettingHelp :label="t('initialOrder')" :text="t('orderHelp')" />
+            <SettingHelp v-if="group.routes.length > 1" :label="t('initialOrder')" :text="t('orderHelp')" />
           </div>
           <span />
           <a class="text-button" :href="`#/playground?group=${group.id}`">{{ t('test') }}</a>
@@ -140,7 +140,7 @@ onMounted(() => load())
           <button class="text-button text-button--danger" type="button" :disabled="locked(group.id)" @click="remove(group)">{{ t('remove') }}</button>
         </footer>
       </article>
-      <article v-if="!loading && !loadError && !groups.length" class="panel empty-panel"><strong>{{ t('empty') }}</strong><p>{{ t('emptyHint') }}</p><button class="button button--primary" type="button" @click="openCreate">{{ t('createFirst') }}</button></article>
+      <article v-if="!loading && !loadError && !groups.length" class="panel empty-panel"><strong>{{ t('empty') }}</strong><button class="button button--primary" type="button" @click="openCreate">{{ t('createFirst') }}</button></article>
     </div>
 
     <ModalDialog v-if="editing" wide :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="editing.record ? t('editTitle', { name: editing.record.name }) : t('create')" @close="close">
@@ -148,10 +148,10 @@ onMounted(() => load())
         <fieldset class="form-stack">
           <legend>{{ t('basic') }}</legend>
           <div class="form-grid">
-            <FormField :label="t('modelId')" :help="t('modelHelp')" v-slot="control">
+            <FormField :label="t('modelId')" v-slot="control">
               <input v-bind="control" v-model.trim="form.name" required spellcheck="false" placeholder="general-chat" />
             </FormField>
-            <FormField toggle :label="t('enable')" :help="t('disabledHint')" v-slot="control">
+            <FormField toggle :label="t('enable')" v-slot="control">
               <input v-bind="control" v-model="form.enabled" type="checkbox" />
             </FormField>
           </div>

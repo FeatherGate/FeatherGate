@@ -68,11 +68,11 @@ test('rows summarise results, tokens, reasoning changes and unfinished requests'
 }, async ({ page, rows }) => {
   // How the cache is shown is covered below.
   assert.deepEqual((await rows()).map(cells => cells.with(TOKENS, cells[TOKENS].replace(/缓存命中 (—|[\d.]+%)| · 缓存 800/, ''))), [
-    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200', '1.50 sTTFT 420 ms', '1,200 / 300思考 120', '1 次', 'low → highKey 强制 maxRoute 不支持 max，取最近档位', '查看'],
-    ['12/20 18:00', 'Playgroundgeneral-chat', '最后尝试 route-alphaprovider-one', '失败模拟 HTTP 502', '1.50 sTTFT —', '—', '—', '历史未记录', '查看'],
+    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200重试 1 次', '1.50 sTTFT 420 ms', '1,200 / 300思考 120', '$0.0042', 'low → highKey 强制 maxRoute 不支持 max，取最近档位', '查看'],
+    ['12/20 18:00', 'Playgroundgeneral-chat', '最后尝试 route-alphaprovider-one', '失败模拟 HTTP 502', '1.50 sTTFT —', '—', '未知', '历史未记录', '查看'],
     ['12/20 18:00', 'alicegeneral-chat', '——', '已中断', '—未记录耗时', '—', '—', '历史未记录', '查看'],
-    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200', '1.50 sTTFT —', '音频 12.3 秒按时长计费', '—', '历史未记录', '查看'],
-    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200', '1.50 s完整等待 900 ms', '10 / ?估算', '—', '历史未记录', '查看'],
+    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200', '1.50 sTTFT —', '音频 12.3 秒按时长计费', '未知', '历史未记录', '查看'],
+    ['12/20 18:00', 'alicegeneral-chat', 'route-alphaprovider-one', '成功HTTP 200', '1.50 s完整等待 900 ms', '10 / ?估算', '未知', '历史未记录', '查看'],
   ])
   assert.equal(await page.locator('.pagination > span').textContent(), '共 65 条 · 第 1 / 3 页')
 }))
@@ -94,6 +94,7 @@ test('rows show the share of input tokens read from the cache, and a dash when i
     '1,200 / 300缓存命中 66.7%思考 120', '1,000 / 10缓存命中 0.0%', '10 / ?缓存命中 —估算', '0 / 1缓存命中 —', '音频 12.3 秒缓存命中 —按时长计费', '—缓存命中 —',
     '10 / 2缓存命中 —估算', '10 / 2缓存命中 —', '10 / 2缓存命中 —',
   ])
+  assert.deepEqual(await page.locator('.gw-pages-requests th:has(.setting-help)').evaluateAll(headers => headers.map(th => th.dataset.column)), ['timing', 'tokens'])
   const cacheHelp = page.getByRole('button', { name: '了解Tokens 入 / 出' })
   await cacheHelp.hover()
   assert.match(await page.getByRole('tooltip').innerText(), /缓存命中率 = 缓存命中 tokens ÷ 输入 tokens/)
@@ -107,6 +108,7 @@ test('one malformed options list cannot hide the other choices or clear a draft'
     routes: { 'GET /providers': () => missing ? { body: 'offline' } : list(provider())() },
   }, async ({ page, requests, settled }) => {
     const panel = page.locator('.gw-pages-filters')
+    assert.deepEqual(await panel.locator('.setting-help').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['了解端点', '了解结果'])
     const providerField = labelled(panel, 'Provider')
     const model = labelled(panel, '模型')
     await panel.getByRole('button', { name: '重新读取选项' }).waitFor()
@@ -166,7 +168,8 @@ test('a usage link keeps Shanghai boundaries and historical filters across apply
     const field = name => labelled(panel, name)
     const tag = name => panel.locator(`button[data-filter="${name}"]`)
     assert.deepEqual(requests.find(request => request.path === '/requests').query, { ...FIRST_PAGE, ...filters })
-    assert.match(await page.locator('main').textContent(), /Asia\/Shanghai/)
+    assert.equal(await page.locator('[data-current-zone]').innerText(), '上海')
+    assert.doesNotMatch(await page.locator('main').innerText(), /Asia\/Shanghai|GMT\+8/)
     assert.equal(await field('开始时间').inputValue(), '2026-12-20T00:00:02')
     assert.equal(await field('结束时间').inputValue(), '2026-12-20T18:30:59.123')
     assert.equal(await field('不含结束时间').isChecked(), true)
@@ -329,6 +332,7 @@ test('the detail dialog explains the outcome, reasoning path and every attempt',
   assert.match(await tip.innerText(), /不代表上游内部执行强度/)
   await page.keyboard.press('Escape')
   const facts = await pairs('.request-detail > dl > div')
+  assert.equal(await dialog.locator('.request-detail > dl .setting-help').count(), 2)
   assert.equal(facts['响应方式'], '原生流式')
   assert.equal(facts['Token 入 / 出'], '1200 / 300')
   assert.equal(facts['费用'], '$0.00420000')

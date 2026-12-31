@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { businessDayRange } from '../../i18n/time.ts'
 import { onMounted, ref, shallowRef } from 'vue'
 import { api } from '../../api.ts'
 import { exactUSD, formatMoney, formatNumber } from '../../format.ts'
@@ -52,7 +53,7 @@ onMounted(refresh)
   <section class="probe-summary" data-probe-summary :aria-label="t('probeUsage')">
     <header>
       <strong>{{ t('probeUsage') }}</strong>
-      <span v-if="usage">{{ t('probeDay', { day: usage.day }) }}</span>
+      <span v-if="usage">{{ businessDayRange(usage.day) }}</span>
       <button type="button" class="text-button" data-probe-refresh :disabled="loading" @click="refresh">{{ t('probeRefresh') }}</button>
     </header>
     <p v-if="failed" class="warning" role="status">{{ t(usage ? 'probeStale' : 'probeMissing') }}</p>

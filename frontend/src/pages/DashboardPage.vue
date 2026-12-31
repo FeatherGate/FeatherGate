@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { dashboardText as t } from '../i18n/messages/dashboard.ts'
 import { businessTimeZone, displayTimeZone } from '../i18n/time.ts'
-import { computed, onActivated, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { localizedError } from '../i18n/core.ts'
 import { api } from '../api.ts'
 import { useLatestRead } from '../useLatestRead.ts'
 import PageHeader from '../components/PageHeader.vue'
@@ -12,10 +13,6 @@ import RequestOutcome from '../components/RequestOutcome.vue'
 import { normalizeRequestRecord } from '../diagnostics.ts'
 import type { DashboardData, RequestRecord } from '../types.ts'
 import { errorMessage, formatCompact, formatDate, formatDuration, formatNumber, formatRatio } from '../format.ts'
-
-const description = computed(() => displayTimeZone.value === businessTimeZone
-  ? t('description')
-  : [t('description'), t('displayZone', { zone: displayTimeZone.value })].join(' '))
 
 const data = ref<DashboardData | null>(null)
 const read = useLatestRead()
@@ -38,8 +35,8 @@ const metrics = computed(() => {
   const d = data.value
   if (!d) return []
   return [
-    { label: t('input'), value: formatNumber(d.today_input_tokens), help: t('inputHelp') },
-    { label: t('output'), value: formatNumber(d.today_output_tokens), help: t('outputHelp') },
+    { label: t('input'), value: formatNumber(d.today_input_tokens) },
+    { label: t('output'), value: formatNumber(d.today_output_tokens) },
     {
       label: t('todayCost'),
       value: d.today_cost ? `$${d.today_cost}` : d.today_finished ? t('unknown') : '—',
@@ -53,10 +50,10 @@ const resources = computed(() => {
   const d = data.value
   if (!d) return []
   return [
-    { label: t('providers'), count: d.provider_count, help: t('providersHelp') },
-    { label: t('routes'), count: d.enabled_route_count, help: t('routesHelp') },
-    { label: t('groups'), count: d.model_group_count, help: t('groupsHelp') },
-    { label: t('keys'), count: d.downstream_key_count, help: t('keysHelp') },
+    { label: t('providers'), count: d.provider_count },
+    { label: t('routes'), count: d.enabled_route_count },
+    { label: t('groups'), count: d.model_group_count },
+    { label: t('keys'), count: d.downstream_key_count },
   ]
 })
 
@@ -67,6 +64,8 @@ function daySummary(day: DashboardData['request_days'][number]) {
 }
 
 const maxRequests = computed(() => Math.max(0, ...(data.value?.request_days.map((item) => item.requests) ?? [])))
+const routeLimit = 6
+const groupLimit = 7
 const maxRoute = computed(() => Math.max(1, ...(data.value?.route_usage.map((item) => item.value) ?? [1])))
 const groupTotal = computed(() => {
   if (!data.value) return 0
@@ -80,8 +79,10 @@ async function load() {
   loading.value = true
   error.value = undefined
   try {
-    const payload = await api<Record<string, unknown>>('/dashboard', { signal })
+    const zone = displayTimeZone.value
+    const payload = await api<Record<string, unknown>>('/dashboard?' + new URLSearchParams({ timezone: zone }), { signal })
     if (signal.aborted) return
+    if ((payload.timezone ?? businessTimeZone) !== zone) throw localizedError(() => t('wrongZone'))
     const recentPayload = payload.recent && typeof payload.recent === 'object' ? payload.recent as { items?: Array<Record<string, unknown>> } : {}
     const todayCostNano = typeof payload.today_cost_nano === 'number' ? payload.today_cost_nano : null
     const todayRequests = Number(payload.today_requests ?? 0)
@@ -126,19 +127,19 @@ async function load() {
 }
 
 onMounted(load)
-onActivated(() => {
-  if (data.value) void load()
-})
+watch(displayTimeZone, () => {
+  // Do not leave the previous calendar's totals under a new time zone.
+  data.value = null
+  selectedDate.value = ''
+  void load()
+}, { flush: 'sync' })
 </script>
 
 <template>
   <div>
-    <PageHeader eyebrow="Overview" :title="t('title')" :description="description">
+    <PageHeader :title="t('title')">
       <template #actions>
-        <div v-if="data" class="dashboard-heading">
-          <a class="text-button" href="#/requests?outcome=running">{{ t('running') }}{{ data.running == null ? '' : ` ${formatNumber(data.running)}` }}</a>
-          <SettingHelp :label="t('running')" :text="t('runningHint')" />
-        </div>
+        <a v-if="data" class="text-button" href="#/requests?outcome=running">{{ t('running') }}{{ data.running == null ? '' : ` ${formatNumber(data.running)}` }}</a>
         <button class="button button--secondary" type="button" @click="load">{{ t('refresh') }}</button>
       </template>
     </PageHeader>
@@ -155,7 +156,7 @@ onActivated(() => {
           <span v-else :class="{ 'gw-pages-warning': data.today_success_rate != null && data.today_success_rate < 0.9 }">{{ t('completion', { rate: formatRatio(data.today_success_rate) }) }}<template v-if="data.today_incomplete != null"> · {{ t('incomplete', { n: formatNumber(data.today_incomplete) }) }}</template></span>
         </article>
         <article v-for="metric in metrics" :key="metric.label" class="metric-card">
-          <p class="dashboard-heading">{{ metric.label }}<SettingHelp :label="metric.label" :text="metric.help" /></p>
+          <p class="dashboard-heading">{{ metric.label }}<SettingHelp v-if="metric.help" :label="metric.label" :text="metric.help" /></p>
           <strong>{{ metric.value }}</strong>
           <span v-if="metric.note">{{ metric.note }}</span>
         </article>
@@ -165,7 +166,7 @@ onActivated(() => {
 
       <section class="compact-stats panel">
         <div v-for="item in resources" :key="item.label">
-          <span class="dashboard-heading">{{ item.label }}<SettingHelp :label="item.label" :text="item.help" /></span>
+          <span>{{ item.label }}</span>
           <strong>{{ formatNumber(item.count) }}</strong>
         </div>
       </section>
@@ -173,11 +174,14 @@ onActivated(() => {
       <section class="dashboard-grid dashboard-grid--three">
         <article class="panel chart-card">
           <header>
-            <div class="dashboard-heading"><h2>{{ t('groupShare') }}</h2><SettingHelp :label="t('groupShare')" :text="t('groupHint')" /></div>
+            <div class="dashboard-heading">
+              <h2>{{ t('groupShare') }}<template v-if="data.group_share.length > groupLimit"> · {{ t('top', { count: groupLimit }) }}</template></h2>
+              <SettingHelp v-if="data.group_share.length > groupLimit" :label="t('groupShare')" :text="t('groupBasis')" />
+            </div>
           </header>
           <p v-if="data.group_share.length && !groupTotal" class="inline-warning">{{ t('missingTotal') }}</p>
           <div v-if="data.group_share.length" class="rank-list group-share-list">
-            <div v-for="item in data.group_share.slice(0, 7)" :key="item.label">
+            <div v-for="item in data.group_share.slice(0, groupLimit)" :key="item.label">
               <span>{{ item.label }}</span><strong>{{ formatRatio(groupTotal ? item.value / groupTotal : null) }}</strong>
               <i><b :style="{ width: `${groupTotal ? (item.value / groupTotal) * 100 : 0}%` }" /></i>
             </div>
@@ -187,7 +191,7 @@ onActivated(() => {
 
         <article class="panel chart-card">
           <header>
-            <div class="dashboard-heading"><h2>{{ t('traffic') }}</h2><SettingHelp :label="t('traffic')" :text="t('trafficHelp')" /></div>
+            <h2>{{ t('traffic') }}</h2>
             <span class="legend"><i /> {{ t('requests') }}</span>
           </header>
           <template v-if="maxRequests">
@@ -207,10 +211,13 @@ onActivated(() => {
 
         <article class="panel chart-card">
           <header>
-            <div class="dashboard-heading"><h2>{{ t('routeUsage') }}</h2><SettingHelp :label="t('routeUsage')" :text="t('routeHint')" /></div>
+            <div class="dashboard-heading">
+              <h2>{{ t('routeUsage') }}<template v-if="data.route_usage.length > routeLimit"> · {{ t('top', { count: routeLimit }) }}</template></h2>
+              <SettingHelp v-if="data.route_usage.length > routeLimit" :label="t('routeUsage')" :text="t('routeBasis')" />
+            </div>
           </header>
           <div v-if="data.route_usage.length" class="rank-list">
-            <div v-for="(item, index) in data.route_usage.slice(0, 6)" :key="index">
+            <div v-for="(item, index) in data.route_usage.slice(0, routeLimit)" :key="index">
               <span>{{ item.label }}</span><strong>{{ formatNumber(item.value) }}</strong>
               <i><b :style="{ width: `${Math.max(3, (item.value / maxRoute) * 100)}%` }" /></i>
             </div>
@@ -221,7 +228,7 @@ onActivated(() => {
 
       <section class="panel">
         <header class="panel-header">
-          <div class="dashboard-heading"><h2>{{ t('recent') }}</h2><SettingHelp :label="t('recent')" :text="t('recentHelp')" /></div>
+          <h2>{{ t('recent') }}</h2>
           <a class="text-button" href="#/requests">{{ t('all') }}</a>
         </header>
         <TableWrap>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usageText as t } from '../../i18n/messages/usage.ts'
+import { calendarDate } from '../../i18n/time.ts'
 import { computed } from 'vue'
-import SettingHelp from '../../components/SettingHelp.vue'
 import TableWrap from '../../components/TableWrap.vue'
 import { formatNumber } from '../../format.ts'
 import { dimensionOptions, dimensions, NONE, routePrice, valueLabel } from './labels.ts'
@@ -9,7 +9,7 @@ import { sortRows, usageColumns, usageCSV } from './table.ts'
 import type { Dimension, UsageData, UsageRow } from './types.ts'
 import UsageChange from './UsageChange.vue'
 import UsageSelect from './UsageSelect.vue'
-import { drillInto, requestsHref, shanghaiDate, type UsageView } from './view.ts'
+import { drillInto, requestsHref, type UsageView } from './view.ts'
 
 const props = defineProps<{ view: UsageView; data: UsageData }>()
 const emit = defineEmits<{ change: [change: Partial<UsageView>] }>()
@@ -41,7 +41,7 @@ function exportCSV() {
   const url = URL.createObjectURL(new Blob([usageCSV(props.view, props.data.rows)], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `gateway-usage-${shanghaiDate(from)}-${shanghaiDate(to)}-${grouping.value.join('-')}.csv`
+  link.download = `gateway-usage-${calendarDate(from)}-${calendarDate(to)}-${grouping.value.join('-')}.csv`
   link.click()
   // Firefox and Safari may start reading the blob after click() returns.
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -52,12 +52,12 @@ function exportCSV() {
   <section class="panel gw-usage-table">
     <header class="panel-header">
       <div>
-        <h2>{{ t('detail') }} <SettingHelp :label="t('detail')" :text="t('detailHelp')" /></h2>
+        <h2>{{ t('detail') }}</h2>
         <p :class="{ truncated: data.rows_truncated }">{{ t('rows', { n: formatNumber(rows.length), limit: data.rows_truncated ? t('truncated') : '' }) }}</p>
       </div>
       <div class="gw-usage-controls">
-        <UsageSelect :label="t('group')" :help="t('groupHelp')" :value="view.group" :options="dimensionOptions()" @change="setGroup" />
-        <UsageSelect :label="t('secondary')" :help="t('secondaryHelp')" :value="view.group2" :options="[['', t('noSecondary')], ...dimensionOptions([view.group])]" @change="emit('change', { group2: $event as Dimension | '' })" />
+        <UsageSelect :label="t('group')" :value="view.group" :options="dimensionOptions()" @change="setGroup" />
+        <UsageSelect :label="t('secondary')" :value="view.group2" :options="[['', t('noSecondary')], ...dimensionOptions([view.group])]" @change="emit('change', { group2: $event as Dimension | '' })" />
         <button type="button" class="button button--small button--secondary" :disabled="!rows.length" @click="exportCSV">{{ data.rows_truncated ? t('exportTruncated') : t('export') }}</button>
       </div>
     </header>
@@ -96,8 +96,6 @@ function exportCSV() {
 </template>
 
 <style scoped>
-.gw-usage-table h2 { display: flex; align-items: center; gap: 2px; }
-.gw-usage-table h2 :deep(.setting-help) { margin-block: -4px; }
 .gw-usage-table .panel-header p.truncated { color: var(--amber); font-weight: 600; }
 .gw-usage-drill > span { display: block; }
 @media (max-width: 480px) {

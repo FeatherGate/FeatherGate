@@ -11,6 +11,7 @@ import RequestReasoning from '../../components/RequestReasoning.vue'
 import { deliveryModeLabel, finalizedAttempt, requestOutcome, timingLabel, tpsPresentation } from '../../diagnostics.ts'
 import { formatFullDate, formatDuration, formatNumber } from '../../format.ts'
 import type { RequestRecord } from '../../types.ts'
+import { requestCost } from './cost.ts'
 
 const props = defineProps<{ request: RequestRecord; snapshot: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -51,6 +52,7 @@ const usage = computed(() => {
 
 const facts = computed((): Array<[string, string, string?]> => {
   const r = props.request
+  const cost = requestCost(r)
   const identity: Array<[string, string]> = [
     [t('start'), formatFullDate(r.started_at)], [t('source'), playground.value ? 'Playground' : t('publicApi')],
     [t('key'), r.key_name], [t('clientModel'), r.client_model],
@@ -59,14 +61,14 @@ const facts = computed((): Array<[string, string, string?]> => {
   if (r.state) return [...identity, [t('totalTime'), r.state === 'running' ? t('stillRunning') : t('noDuration')]]
   return [
     ...identity,
-    [t('finalRoute'), r.actual_route ?? '—', t('routeHelp')],
-    [t('delivery'), deliveryModeLabel(r.delivery_mode), t('deliveryHelp')],
+    [t('finalRoute'), r.actual_route ?? '—'],
+    [t('delivery'), deliveryModeLabel(r.delivery_mode)],
     [t('totalTime'), formatDuration(r.duration_ms)],
-    [timingLabel(r.delivery_mode), formatDuration(r.ttft_ms), t('timingHelp')],
+    [timingLabel(r.delivery_mode), formatDuration(r.ttft_ms), r.ttft_ms == null ? undefined : t('timingHelp')],
     [tps.value.label, tps.value.value, tps.value.description],
-    [t('tokensDetail'), `${r.input_tokens ?? '?'} / ${r.output_tokens ?? '?'}`, t('tokensHelp')],
-    [t('reasoningTokens'), r.reasoning_tokens == null ? t('unknown') : formatNumber(r.reasoning_tokens), t('reasoningTokenHelp')],
-    [t('cost'), r.cost ? '$' + r.cost : t('unknown'), t('costHelp')],
+    [t('tokensDetail'), `${r.input_tokens ?? '?'} / ${r.output_tokens ?? '?'}`],
+    [t('reasoningTokens'), r.reasoning_tokens == null ? t('unknown') : formatNumber(r.reasoning_tokens)],
+    [t('cost'), cost.title ?? cost.text, r.cost ? undefined : t('costHelp')],
   ]
 })
 </script>
@@ -110,7 +112,7 @@ const facts = computed((): Array<[string, string, string?]> => {
       <RequestReasoning v-if="!request.state || request.reasoning" :reasoning="request.reasoning" :attempts="request.attempts" />
       <section v-if="!request.state || request.attempts.length">
         <h3>
-          {{ t('chain') }}<SettingHelp :label="t('chain')" :text="t('chainHelp')" />
+          {{ t('chain') }}
           <span v-if="request.fallback_count" class="gw-tag">{{ t('retries', { count: request.fallback_count }) }}</span>
         </h3>
         <RequestAttemptList :attempts="request.attempts" />
@@ -137,7 +139,7 @@ const facts = computed((): Array<[string, string, string?]> => {
 .request-detail > .request-result-section { order: -2; }
 .request-detail > .detail-grid { order: -1; }
 .request-detail dt, .request-detail h3 { display: flex; align-items: center; gap: 2px; overflow-wrap: anywhere; }
-.request-detail :deep(.setting-help) { margin-block: -5px; }
+.request-detail dt :deep(.setting-help) { margin-block: -5px; }
 .telemetry, .gw-pages-usage-detail { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; overflow-wrap: anywhere; }
 .gw-pages-usage-raw { flex-basis: 100%; min-width: 0; margin: 0; }
 .request-detail .gw-tag { margin-left: 6px; }

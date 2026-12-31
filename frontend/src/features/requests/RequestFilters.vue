@@ -2,7 +2,8 @@
 import FormField from '../../components/FormField.vue'
 import { logText as l } from '../../i18n/messages/requestFilters.ts'
 import { requestsText as t } from '../../i18n/messages/requests.ts'
-import { businessTimeZone, displayTimeZone, formatBound } from '../../i18n/time.ts'
+import { formatBound } from '../../i18n/time.ts'
+import { zoneName } from '../../i18n/zoneNames.ts'
 import { computed, ref } from 'vue'
 import { dimensions, valueLabel } from '../usage/labels.ts'
 import { endpoints, inputTime, results, type FilterName, type FilterOptions, type RequestFilters } from './filters.ts'
@@ -12,12 +13,11 @@ const emit = defineEmits<{ retry: []; apply: []; reset: []; remove: [name: Filte
 
 const expanded = ref<boolean>()
 const open = computed(() => expanded.value ?? (active.value.length > 0 || Object.values(props.filters).some(Boolean)))
-const zone = computed(() => displayTimeZone.value === businessTimeZone ? t('shanghai') : displayTimeZone.value)
-const pickers = computed((): Array<{ label: string; help: string; name: 'key_id' | 'group_id' | 'route_id' | 'provider_id'; options: keyof FilterOptions }> => [
-  { label: t('key'), name: 'key_id', help: l('keyHelp'), options: 'keys' },
-  { label: 'Model Group', name: 'group_id', help: l('groupHelp'), options: 'groups' },
-  { label: t('route'), name: 'route_id', help: l('routeHelp'), options: 'routes' },
-  { label: 'Provider', name: 'provider_id', help: l('providerHelp'), options: 'providers' },
+const pickers = computed((): Array<{ label: string; name: 'key_id' | 'group_id' | 'route_id' | 'provider_id'; options: keyof FilterOptions }> => [
+  { label: t('key'), name: 'key_id', options: 'keys' },
+  { label: 'Model Group', name: 'group_id', options: 'groups' },
+  { label: t('route'), name: 'route_id', options: 'routes' },
+  { label: 'Provider', name: 'provider_id', options: 'providers' },
 ])
 
 const active = computed(() => {
@@ -64,10 +64,10 @@ function editTime(name: 'from' | 'to', event: Event) {
         <legend>{{ l('scope') }}</legend>
         <div class="log-fields log-fields--time">
           <FormField v-for="bound in (['from', 'to'] as const)" :key="bound" class="request-time"
-            :label="t(bound, { zone })" :help="l(bound === 'from' ? 'startHelp' : 'endHelp')" v-slot="control">
+            :label="t(bound)" v-slot="control">
             <input v-bind="control" :value="inputTime(filters[bound])" type="datetime-local" step="0.001" @input="editTime(bound, $event)" />
           </FormField>
-          <FormField :label="t('source')" :help="l('sourceHelp')" v-slot="control">
+          <FormField :label="t('source')" v-slot="control">
             <select v-bind="control" v-model="filters.source">
               <option value="">{{ t('all') }}</option>
               <option value="api">{{ t('publicApi') }}</option>
@@ -84,14 +84,14 @@ function editTime(name: 'from' | 'to', event: Event) {
         </div>
         <label v-if="filters.to" class="exclusive"><input type="checkbox" :checked="!!filters.end_exclusive" @change="filters.end_exclusive = filters.end_exclusive ? '' : 'true'">{{ t('excludeEnd') }}</label>
       </fieldset>
-      <p v-if="filters.fromInvalidZone || filters.toInvalidZone" class="inline-warning" role="status">{{ t('reenterTime', { zone: filters.fromInvalidZone || filters.toInvalidZone }) }}</p>
+      <p v-if="filters.fromInvalidZone || filters.toInvalidZone" class="inline-warning" role="status">{{ t('reenterTime', { zone: zoneName(filters.fromInvalidZone || filters.toInvalidZone) }) }}</p>
       <fieldset>
         <legend>{{ l('routing') }}</legend>
         <p v-if="unavailable" class="inline-warning" role="status">
           {{ l('optionFailure') }} <button type="button" class="text-button" @click="emit('retry')">{{ l('retry') }}</button>
         </p>
         <div class="log-fields">
-          <FormField v-for="picker in pickers" :key="picker.name" :label="picker.label" :help="picker.help" v-slot="control">
+          <FormField v-for="picker in pickers" :key="picker.name" :label="picker.label" v-slot="control">
             <select v-bind="control" v-model="filters[picker.name]">
               <option value="">{{ t('all') }}</option>
               <option v-if="filters[picker.name] && !options[picker.options].some(item => String(item.id) === filters[picker.name])" :value="filters[picker.name]">ID {{ filters[picker.name] }}</option>
@@ -103,20 +103,20 @@ function editTime(name: 'from' | 'to', event: Event) {
       <fieldset>
         <legend>{{ l('outcome') }}</legend>
         <div class="log-fields">
-          <FormField :label="t('model')" :help="l('modelHelp')" v-slot="control">
+          <FormField :label="t('model')" v-slot="control">
             <input v-bind="control" v-model="filters.model" :placeholder="t('modelExample')" />
           </FormField>
           <FormField :label="t('result')" :help="t('filterNote')" v-slot="control">
             <select v-bind="control" v-model="filters.status"><option v-for="[value, name] in results" :key="value" :value="value">{{ name }}</option></select>
           </FormField>
-          <FormField :label="l('fallback')" :help="l('fallbackHelp')" v-slot="control">
+          <FormField :label="l('fallback')" v-slot="control">
             <select v-bind="control" v-model="filters.fallback">
               <option value="">{{ t('all') }}</option>
               <option value="true">{{ t('happened') }}</option>
               <option value="false">{{ t('didNotHappen') }}</option>
             </select>
           </FormField>
-          <FormField :label="t('http')" :help="l('httpHelp')" v-slot="control">
+          <FormField :label="t('http')" v-slot="control">
             <input v-bind="control" v-model.trim="filters.http_status" inputmode="numeric" :placeholder="t('httpExample')" />
           </FormField>
         </div>

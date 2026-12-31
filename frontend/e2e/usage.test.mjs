@@ -10,7 +10,7 @@ before(async () => { browser = await launch() })
 after(() => browser?.close())
 
 const FROM_30D = '2026-11-20T16:00:00.000Z' // 2026-11-21 00:00 in Asia/Shanghai
-const DEFAULT_QUERY = { from: FROM_30D, to: NOW, end_exclusive: 'true', distinct_names: 'true', bucket: 'auto', group: 'route', metric: 'cost' }
+const DEFAULT_QUERY = { from: FROM_30D, to: NOW, timezone: 'Asia/Shanghai', end_exclusive: 'true', distinct_names: 'true', bucket: 'auto', group: 'route', metric: 'cost' }
 
 async function usagePage({ hash = '#/usage', usage = request => ({ body: usageResponse(request.query) }), routes = {}, ...options }, body) {
   await withConsole(browser, { hash, now: NOW, routes: { 'GET /usage': usage, ...routes }, ...options }, async ({ page, requests }) => {
@@ -41,10 +41,22 @@ async function usagePage({ hash = '#/usage', usage = request => ({ body: usageRe
 test('the default view requests 30 Shanghai days by route and shows totals with period changes', () => usagePage({}, async ({ page, sent, hash, cells, names }) => {
   assert.deepEqual(sent()[0].query, DEFAULT_QUERY)
   assert.equal(await hash(), '#/usage')
+  assert.equal(await page.locator('.gw-usage-range-text').innerText(), '截至 18:30')
+  assert.equal(await page.locator('.gw-usage .page-header p, .gw-usage-chart-panel header p').count(), 0)
+  assert.equal(await page.locator('.gw-usage-toolbar .setting-help, .gw-usage-controls .setting-help, .gw-usage h2 .setting-help').count(), 0)
+  assert.deepEqual(await page.locator('.gw-usage-kpis .setting-help').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['了解费用', '了解缓存节省', '了解耗时 p95'])
+  await page.getByRole('button', { name: '了解费用', exact: true }).click()
+  assert.match(await page.getByRole('tooltip').innerText(), /请求时的价格/)
+  await page.keyboard.press('Escape')
   const toggle = page.getByRole('button', { name: '筛选条件', exact: true })
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   await toggle.click()
   assert.equal(await page.locator('#usage-filter-fields select:visible').count(), 12)
+  assert.equal(await page.locator('#usage-filter-fields .setting-help, .gw-usage-select select[aria-describedby]').count(), 0)
+  await page.keyboard.press('Tab')
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'), '了解筛选条件')
+  assert.match(await page.getByRole('tooltip').innerText(), /应用筛选前的请求数/)
+  await page.keyboard.press('Escape')
   await toggle.click()
   const help = page.getByRole('button', { name: '了解缓存节省', exact: true })
   const bounds = await help.evaluate(node => {
@@ -62,8 +74,8 @@ test('the default view requests 30 Shanghai days by route and shows totals with 
   assert.deepEqual(kpis, [
     ['费用', '$4.25↑ 25%', '按量计费 120 次 · 10 次未计价'],
     ['Tokens', '2.12M持平', '输入 2M · 输出 120K · 缓存命中 40.0% · 3 次估算'],
-    ['缓存节省', '$0.54', '按当前价格估算 · 少付 11.3%'],
-    ['请求', '197↓ 50%', '成功率 94.4% · 失败 11 · 进行中 2'],
+    ['缓存节省', '$0.54', '按现价估算 · 少付 11.3%'],
+    ['请求', '197↓ 50%', '已结束请求成功率 94.4% · 失败 11 · 进行中 2'],
     ['耗时 p95', '12.4 s↑ 24%', 'p50 850 ms · TTFT p50 420 ms'],
   ])
   assert.deepEqual(await names(), ['route-alpha', 'route-free', 'route, "beta"', '无 Route'])
@@ -74,13 +86,13 @@ test('the default view requests 30 Shanghai days by route and shows totals with 
 }))
 
 for (const timezoneId of ['Asia/Shanghai', 'America/New_York']) {
-  test(`range buttons use Shanghai calendar days in a ${timezoneId} browser`, () => usagePage({ timezoneId }, async ({ page, query, hash }) => {
+  test(`range buttons default to gateway days in a ${timezoneId} browser`, () => usagePage({ timezoneId }, async ({ page, query, hash }) => {
     const pick = name => query(() => page.getByRole('group', { name: '时间范围' }).getByRole('button', { name, exact: true }).click())
     for (const [name, range, from] of [
       ['今天', 'today', '2026-12-19T16:00:00.000Z'], ['24 小时', '24h', '2026-12-19T10:30:00.000Z'], ['7 天', '7d', '2026-12-13T16:00:00.000Z'],
       ['90 天', '90d', '2026-09-21T16:00:00.000Z'], ['全部', 'all', '2019-12-31T16:00:00.000Z'],
     ]) {
-      assert.deepEqual(await pick(name), { ...DEFAULT_QUERY, from })
+      assert.deepEqual(await pick(name), { ...DEFAULT_QUERY, from, ...(range === 'all' ? { all_time: 'true' } : {}) })
       assert.equal(await hash(), `#/usage?range=${range}`)
     }
     assert.deepEqual(await pick('30 天'), DEFAULT_QUERY)
@@ -92,15 +104,97 @@ test('a custom range starts from the current one, includes its last day and neve
   const opened = await query(() => page.getByRole('button', { name: '自定义', exact: true }).click())
   assert.equal(await select('开始日期').inputValue(), '2026-12-14')
   assert.equal(await select('结束日期').inputValue(), '2026-12-20')
+  await page.getByRole('button', { name: '了解结束日期', exact: true }).click()
+  const tip = page.getByRole('tooltip')
+  assert.match(await tip.innerText(), /包含结束日/)
+  assert.equal(await select('结束日期').getAttribute('aria-describedby'), await tip.getAttribute('id'))
+  await page.keyboard.press('Escape')
   assert.deepEqual([opened.from, opened.to], ['2026-12-13T16:00:00.000Z', NOW])
+  assert.equal(await page.locator('.gw-usage-range-text').innerText(), '截至 18:30')
   const closed = await query(() => select('结束日期').fill('2026-12-15'))
   assert.deepEqual([closed.from, closed.to], ['2026-12-13T16:00:00.000Z', '2026-12-15T16:00:00.000Z'])
   assert.equal(await hash(), '#/usage?range=custom&from=2026-12-14&to=2026-12-15')
+  assert.equal(await page.locator('.gw-usage-range-text').count(), 0)
 }))
+
+test('a 25-hour day keeps both hourly labels, the inclusive CSV date and exact log bounds', () => usagePage({
+  hash: '#/usage?range=custom&from=2026-11-01&to=2026-11-01&bucket=hour',
+  usage: ({ query }) => {
+    const body = usageResponse(query)
+    body.series.buckets = [4, 5, 6].map(hour => ({ start: `2026-11-01T0${hour}:00:00Z` }))
+    return { body }
+  },
+}, async ({ page, query }) => {
+  await page.evaluate(() => localStorage.setItem('gateway.console.timeZone', 'America/New_York'))
+  const { timezone, from, to } = await query(() => page.reload())
+  assert.deepEqual([timezone, from, to], ['America/New_York', '2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z'])
+  const chart = page.locator('.gw-usage-chart')
+  const labels = ['00:00', '01:00 UTC-4', '01:00 UTC-5']
+  assert.deepEqual((await chart.locator('text').allTextContents()).slice(-3), labels)
+  for (const index of [1, 2]) {
+    await chart.locator('svg rect[fill="transparent"]').nth(index).hover()
+    assert.equal(await chart.locator('.gw-usage-tooltip strong').textContent(), '11-01 ' + labels[index])
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 CSV' }).click()])
+  assert.equal(download.suggestedFilename(), 'gateway-usage-2026-11-01-2026-11-01-route.csv')
+  const href = await page.locator('.gw-usage-table tbody a').first().getAttribute('href')
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(href.split('?')[1])), { from, to, end_exclusive: 'true', route_alias: 'route-alpha' })
+}))
+
+test('a small screen fits the English date controls and cutoff in a fixed-offset zone', () => usagePage({
+  viewport: { width: 360, height: 780 }, hash: '#/usage?range=today',
+}, async ({ page, query }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('gateway.console.language', 'en')
+    localStorage.setItem('gateway.console.timeZone', '+05:45')
+  })
+  const { timezone, from } = await query(() => page.reload())
+  assert.deepEqual([timezone, from], ['+05:45', '2026-12-19T18:15:00.000Z'])
+  await query(() => page.getByRole('button', { name: 'Custom', exact: true }).click())
+  assert.equal(await page.locator('.gw-usage-range-text').innerText(), 'As of 16:15')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+}))
+
+test('a mismatched time zone invalidates the report, including exports and log links', () => usagePage({
+  usage: ({ query }) => {
+    const body = usageResponse(query)
+    body.range.timezone = 'UTC'
+    return { body }
+  },
+}, async ({ page }) => {
+  assert.match(await page.getByRole('alert').innerText(), /时区不符/)
+  assert.equal(await page.locator('.gw-usage-table, .gw-usage-chart, .gw-usage-range-text').count(), 0)
+}))
+
+test('changing zone refetches even a rolling window and hides the old report while waiting', async () => {
+  let release
+  const gate = new Promise(done => { release = done })
+  await usagePage({
+    hash: '#/usage?range=24h',
+    usage: async ({ query }) => {
+      if (query.timezone === 'UTC') await gate
+      return { body: usageResponse(query) }
+    },
+  }, async ({ page, sent }) => {
+    assert.equal(await page.locator('.gw-usage-range-text').innerText(), '截至 18:30')
+    try {
+      await page.locator('.topbar .display-trigger').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('[data-preference=zone]').selectOption('UTC')
+      await dialog.locator('.modal-footer button').click()
+      await until(() => assert.equal(sent().length, 2))
+      assert.deepEqual(sent()[1].query, { ...sent()[0].query, timezone: 'UTC' })
+      assert.equal(await page.locator('.gw-usage-loading').count(), 1)
+      assert.equal(await page.locator('.gw-usage-table, .gw-usage-chart, .gw-usage-range-text').count(), 0)
+    } finally { release() }
+    assert.equal(await page.locator('.gw-usage-range-text').innerText(), '截至 10:30')
+    assert.equal(await page.locator('.gw-usage-table').count(), 1)
+  })
+})
 
 test('a bookmarked view is restored, and unknown values fall back to defaults', async () => {
   await usagePage({ hash: '#/usage?range=24h&bucket=hour&metric=tokens&split=source&group=key&group2=model&sort=requests&desc=0&f.provider=provider-one' }, async ({ page, sent, select, heads }) => {
-    assert.deepEqual(sent()[0].query, { from: '2026-12-19T10:30:00.000Z', to: NOW, end_exclusive: 'true', distinct_names: 'true', bucket: 'hour', group: 'key', metric: 'tokens', group2: 'model', split: 'source', provider: 'provider-one' })
+    assert.deepEqual(sent()[0].query, { ...DEFAULT_QUERY, from: '2026-12-19T10:30:00.000Z', bucket: 'hour', group: 'key', metric: 'tokens', group2: 'model', split: 'source', provider: 'provider-one' })
     for (const [label, value] of [['粒度', 'hour'], ['指标', 'tokens'], ['拆分', 'source'], ['分组', 'key'], ['再按', 'model'], ['Provider', 'provider-one']]) {
       assert.equal(await select(label).inputValue(), value)
     }
@@ -201,6 +295,7 @@ test('the chart stacks additive metrics, draws rates as gapped lines and reports
   await query(() => select('指标').selectOption('success_rate'))
   assert.equal(await bars.count(), 0)
   assert.equal(await chart.locator('svg path').count(), 3)
+  assert.equal(await chart.locator('span.gw-usage-legend-item').innerText(), '其他（请求量前 2 名以外）')
   assert.equal(await chart.locator('svg circle').count(), 4) // null points are gaps
   assert.deepEqual(await query(() => chart.getByRole('button', { name: 'Playground' }).click()), { ...DEFAULT_QUERY, metric: 'success_rate', source: 'playground' })
   assert.equal(await select('拆分').inputValue(), '')
@@ -226,7 +321,7 @@ test('cost composition lists priced parts, with audio time billed per minute', (
     cost_breakdown: breakdown({ requests: 3, uncached_input_tokens: 500_000, input_cost_nano: 750_000_000, audio_duration_ms: 150_000, audio_duration_cost_nano: 250_000_000 }),
   }) }) }),
 }, async ({ page }) => {
-  assert.equal(await page.locator('.gw-usage-composition-head span').textContent(), '按 Route 当前价格拆分 · 3 次请求 · $1.00')
+  assert.equal(await page.locator('.gw-usage-composition-head span').textContent(), '3 次请求 · 估算 $1.00')
   assert.deepEqual(await page.locator('.gw-usage-composition-list > div').allTextContents(), [
     '未缓存输入$0.7575.0% · 500K tokens · 均价 $1.50/1M', '音频时长$0.2525.0% · 2.5 分钟 · 均价 $0.1/分钟',
   ])
@@ -363,6 +458,17 @@ test('a truncated table names and exports the returned 500 rows only', () => usa
   assert.equal(lines.length, 501)
   assert.match(lines[500], /^fixture-500,/)
 }))
+
+test('usage explains the separate interruption count only for interrupted requests', () =>
+  usagePage({ usage: ({ query }) => {
+    const body = usageResponse(query)
+    body.totals = { ...body.totals, requests: 198, interrupted: 1, success_rate: 184 / 196 }
+    return { body }
+  } }, async ({ page }) => {
+    const help = page.getByRole('button', { name: '了解请求', exact: true })
+    await help.click()
+    assert.match(await page.getByRole('tooltip').innerText(), /中断.*不重复计入失败/)
+  }))
 
 test('a failed refresh reports the error, keeps the last data and recovers', async () => {
   let fail = false

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scheduleTime, selectedZoneName } from '../../i18n/time.ts'
 import { settingsText as t } from '../../i18n/messages/settings.ts'
 import type { DirectiveBinding } from 'vue'
 import { validMemoryDraft } from './memory.ts'
@@ -23,8 +24,8 @@ function vMemoryValidity(el: HTMLInputElement, { value }: DirectiveBinding<strin
 
 // The total is the only optional timer. Keep DOM keys independent of the locale.
 const timeouts = [
-  { field: 'request_body_timeout_sec', label: 'timeoutBody', help: 'uploadHelp' },
-  { field: 'connect_timeout_sec', label: 'timeoutConnect', help: 'connectHelp' },
+  { field: 'request_body_timeout_sec', label: 'timeoutBody', help: null },
+  { field: 'connect_timeout_sec', label: 'timeoutConnect', help: null },
   { field: 'failover_after_sec', label: 'timeoutFailover', help: 'failoverHelp' },
   { field: 'stream_idle_timeout_sec', label: 'timeoutIdle', help: 'idleHelp' },
   { field: 'max_duration_sec', label: 'timeoutTotal', help: 'totalHelp' },
@@ -40,12 +41,12 @@ const timeouts = [
       <section class="panel settings-section" data-help-rows>
         <h2><SettingsIcon name="clock" />{{ t('timeouts') }}</h2>
         <div v-for="{ field, label, help } in timeouts" :key="field" class="setting-row">
-          <SettingLabel :field="field" :label="t(label)" :help="t(help)" />
+          <SettingLabel :field="field" :label="t(label)" :help="help ? t(help) : undefined" />
           <div class="setting-unit">
             <input v-model.number="settings[field]" :id="field" type="number"
               :min="field === 'max_duration_sec' ? 0 : 1" :max="field === 'max_duration_sec' ? 86400 : 3600"
               :required="field !== 'max_duration_sec'" :placeholder="field === 'max_duration_sec' ? t('unlimited') : undefined"
-              :aria-describedby="field + '-help'" />
+              :aria-describedby="help ? field + '-help' : undefined" />
             <span>{{ t('secondUnit') }}</span>
           </div>
         </div>
@@ -86,10 +87,10 @@ const timeouts = [
         </div>
         <div>
           <div class="setting-row">
-            <SettingLabel field="probe-daily-limit" :label="t('probeDaily')" :help="t('probeDailyHelp')" />
+            <SettingLabel field="probe-daily-limit" :label="t('probeDaily')" :help="t('probeDailyHelp', { time: scheduleTime(0), zone: selectedZoneName })" />
             <div class="setting-unit">
               <input id="probe-daily-limit" type="number" v-model.number="settings.health_probes.daily_limit" :disabled="saving"
-                min="1" max="1000" required aria-describedby="probe-daily-limit-help probe-limit-note" />
+                min="1" max="1000" required aria-describedby="probe-daily-limit-help" />
               <span>{{ t('probeUnit') }}</span>
             </div>
           </div>
@@ -97,11 +98,10 @@ const timeouts = [
             <SettingLabel field="probe-incident-limit" :label="t('probeIncident')" :help="t('probeIncidentHelp')" />
             <div class="setting-unit">
               <input id="probe-incident-limit" type="number" v-model.number="settings.health_probes.incident_limit" :disabled="saving"
-                min="1" max="32" required aria-describedby="probe-incident-limit-help probe-limit-note" />
+                min="1" max="32" required aria-describedby="probe-incident-limit-help" />
               <span>{{ t('probeUnit') }}</span>
             </div>
           </div>
-          <p id="probe-limit-note">{{ t('probeLimitNote') }}</p>
         </div>
       </div>
       <ProbeSummary />
@@ -117,7 +117,6 @@ const timeouts = [
       <p v-if="settings.allow_private_upstreams" id="private-warning" class="inline-warning" role="status">{{ t('privateWarning') }}</p>
     </section>
     <div class="settings-actions">
-      <span>{{ t('effectiveAfterSave') }}</span>
       <button class="button button--primary" type="submit" :disabled="saving">{{ t('saveGateway') }}</button>
     </div>
   </form>
@@ -130,7 +129,6 @@ const timeouts = [
 .probe-policy > div { min-width: 0; }
 .probe-policy p { margin: 0; font-size: 13px; }
 [data-probe-notice] { display: block; margin-top: 4px; }
-#probe-limit-note { padding-block: 9px; color: var(--ink-soft); }
 .network-access { padding-block: 0; }
 .network-access .setting-row { gap: 10px; min-height: 68px; }
 .network-access .setting-label { flex: 1; }

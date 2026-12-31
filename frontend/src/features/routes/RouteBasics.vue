@@ -11,7 +11,7 @@ defineProps<{ form: RouteForm; upstreamModel: string; creating?: boolean }>()
   <fieldset class="form-stack">
     <legend>{{ t('basics') }}</legend>
     <div class="form-grid route-names">
-      <FormField :label="creating ? providerText('alias') : t('alias')" :help="t('aliasHelp')" v-slot="control">
+      <FormField :label="creating ? providerText('alias') : t('alias')" v-slot="control">
         <input v-bind="control" v-model.trim="form.route_alias" required spellcheck="false">
       </FormField>
       <div class="read-only-box">
@@ -21,7 +21,7 @@ defineProps<{ form: RouteForm; upstreamModel: string; creating?: boolean }>()
     </div>
     <slot />
     <div class="toggle-grid">
-      <FormField toggle :label="creating ? providerText('enableNow') : t('enable')" :help="t('disabledHint')" v-slot="control">
+      <FormField toggle :label="creating ? providerText('enableNow') : t('enable')" v-slot="control">
         <input v-bind="control" v-model="form.enabled" type="checkbox">
       </FormField>
       <FormField toggle :label="creating ? providerText('publicNow') : t('direct')" :help="t('directHint')" v-slot="control">

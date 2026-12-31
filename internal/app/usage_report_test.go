@@ -11,7 +11,7 @@ import (
 func TestUsageOtherMergesRawMeasurements(t *testing.T) {
 	start := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	q := UsageQuery{Group: "model", Split: "key", Top: 1, Metric: "requests"}
-	report := newUsageReport(q, "hour", start, start.Add(-time.Hour), time.Hour, 1)
+	report := newUsageReport(q, "hour", []time.Time{start}, start.Add(-time.Hour))
 	var expected usageAgg
 	for i, name := range []string{"first", "first", "first", "second", "third", "third"} {
 		r := usageRow{started: start.UnixMilli() + int64(i), success: true, finished: true, costKnown: true, cost: int64(7 * i), duration: int64(i * i), input: int64(100 + i), output: 11, cached: 32, reasoning: 5, savings: int64(i)}
@@ -109,7 +109,7 @@ func TestReportIndexesOnPopulatedStore(t *testing.T) {
 func TestUsageOtherLabelDistinctFromRealModel(t *testing.T) {
 	q := UsageQuery{Group: "key", Split: "model", Top: 1, Metric: "requests"}
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	v := newUsageReport(q, "day", at, at.AddDate(0, 0, -1), 24*time.Hour, 1)
+	v := newUsageReport(q, "day", []time.Time{at}, at.AddDate(0, 0, -1))
 	for _, name := range []string{"__other__", "__other__", "beta", "gamma"} {
 		r := &usageRow{started: at.UnixMilli()}
 		r.dims[dimModel] = name

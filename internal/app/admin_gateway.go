@@ -597,7 +597,20 @@ func (s *Server) adminKeyDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
-	v, err := s.store.Dashboard(r.Context())
+	values, err := reportParams(r, "invalid_dashboard_query")
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	loc, err := parseReportZone(values, "invalid_dashboard_query")
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	if loc == nil {
+		loc = s.store.shanghai
+	}
+	v, err := s.store.dashboardIn(r.Context(), time.Now().In(loc))
 	if err != nil {
 		writeAPIError(w, err)
 		return

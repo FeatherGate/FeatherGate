@@ -3,7 +3,7 @@
 /* ---------- Toolbar ---------- */
 .gw-usage-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px; }
 .gw-usage-toolbar > * { min-width: 0; }
-.gw-usage-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.gw-usage-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .gw-usage-ranges {
   display: inline-flex;
   padding: 2px;
@@ -13,7 +13,7 @@
 }
 .gw-usage-ranges button {
   height: 28px;
-  padding: 0 11px;
+  padding: 0 9px;
   border: 0;
   border-radius: 6px;
   color: var(--gw-ink-2);
@@ -32,11 +32,8 @@
 
 .gw-usage-select { display: inline-flex; align-items: center; gap: 6px; color: var(--gw-ink-3); font-size: 12.5px; font-weight: 500; }
 .gw-usage-select select { width: auto; min-width: 96px; max-width: 220px; min-height: 30px; padding: 3px 26px 3px 8px; font-size: 13px; }
-.gw-usage-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 12px; border-top: 1px solid var(--gw-line-soft); }
-.gw-usage-filters .gw-usage-select select { max-width: 180px; }
 .gw-usage-select.is-active span { color: var(--accent-dark); font-weight: 600; }
 .gw-usage-select.is-active select { border-color: #8fd3b6; background: var(--accent-soft); box-shadow: none; }
-.gw-usage-clear { margin-left: auto; }
 .gw-usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 
 /* ---------- KPI cards ---------- */
@@ -62,7 +59,7 @@
 .gw-usage-kpi-label { color: var(--gw-ink-3); font-size: 12.5px; font-weight: 500; }
 .gw-usage-kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .gw-usage-kpi-value strong { font-size: 24px; line-height: 30px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; }
-.gw-usage-kpi-note { overflow: hidden; color: var(--gw-ink-3); font-size: 12px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+.gw-usage-kpi-note { overflow: hidden; color: var(--gw-ink-3); font-size: 12px; line-height: 1.45; word-break: keep-all; text-wrap: balance; }
 .gw-usage-delta { color: var(--gw-ink-3); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .gw-usage-delta.is-up { color: #175cd3; }
 .gw-usage-delta.is-down { color: #b54708; }
@@ -102,6 +99,7 @@
   display: grid;
   gap: 4px;
   width: 220px;
+  max-width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -169,6 +167,8 @@ button.gw-usage-legend-item:hover span { color: var(--ink); text-decoration: und
   .gw-usage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
+  .gw-usage .page-header { display: flex; align-items: center; }
+  .gw-usage .page-actions { width: auto; }
   .gw-usage-toolbar { padding: 12px; }
   .gw-usage-ranges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
   .gw-usage-kpi:last-child { grid-column: 1 / -1; }
@@ -182,10 +182,6 @@ button.gw-usage-legend-item:hover span { color: var(--ink); text-decoration: und
   .gw-usage-chart { padding: 6px 4px 12px; }
   .gw-usage-kpi { padding: 12px; }
   .gw-usage-kpi-value strong { font-size: 20px; line-height: 26px; }
-  .gw-usage-kpi-note { white-space: normal; }
-  .gw-usage-filters .gw-usage-select { flex: 1 1 calc(50% - 14px); justify-content: space-between; }
-  .gw-usage-filters .gw-usage-select select { flex: 1; max-width: none; min-width: 0; }
-  .gw-usage-clear { margin-left: 0; }
   .gw-usage-legend { padding-left: 4px; }
   .gw-usage-table th.gw-num { padding: 9px 14px; }
 }

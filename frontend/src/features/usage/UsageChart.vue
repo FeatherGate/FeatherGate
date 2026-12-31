@@ -41,7 +41,10 @@ const tooltip = computed(() => {
 })
 
 const legend = computed(() => (chart.value.groups.length < 2 ? [] : chart.value.groups.map(({ key, value, other, color, values }) => ({
-  key, value, other, color, label: seriesLabel(props.split, value, other, !props.legacyNames),
+  key, value, other, color,
+  label: other && !metric.value.additive
+    ? t('outsideTop', { count: chart.value.groups.length - 1 })
+    : seriesLabel(props.split, value, other, !props.legacyNames),
   total: metric.value.additive ? metric.value.format(values.reduce<number>((sum, item) => sum + (item ?? 0), 0)) : null,
 }))))
 
@@ -88,7 +91,7 @@ onBeforeUnmount(() => observer?.disconnect())
         @mouseenter="hover = index"
       />
     </svg>
-    <div v-if="tooltip" class="gw-usage-tooltip" :style="{ left: chart.signed ? `clamp(0px, ${tooltip.left}px, 100% - 220px)` : `${tooltip.left}px` }">
+    <div v-if="tooltip" class="gw-usage-tooltip" :style="{ left: `clamp(0px, ${tooltip.left}px, 100% - 220px)` }">
       <strong>{{ tooltip.title }}</strong>
       <div v-for="entry in tooltip.entries" :key="entry.key" class="gw-usage-tooltip-row">
         <i :style="{ background: entry.color }" /><span>{{ entry.label }}</span><b>{{ entry.text }}</b>

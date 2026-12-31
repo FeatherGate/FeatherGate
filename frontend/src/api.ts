@@ -1,6 +1,7 @@
 import type { JsonObject, SessionResponse } from './types'
 
 import { localizedError } from './i18n/core.ts'
+import { calendarDate } from './i18n/time.ts'
 import { errorsText as t } from './i18n/messages/errors.ts'
 
 export const API_PREFIX = '/admin/api'
@@ -123,7 +124,7 @@ export async function downloadExport(): Promise<void> {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `feathergate-config-${new Date().toISOString().slice(0, 10)}.json`
+  anchor.download = `feathergate-config-${calendarDate(Date.now())}.json`
   anchor.click()
   URL.revokeObjectURL(url)
 }

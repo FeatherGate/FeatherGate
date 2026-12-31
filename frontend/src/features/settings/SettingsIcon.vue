@@ -6,6 +6,7 @@ const paths = {
   config: 'M3 8h17m-5-5 5 5-5 5M21 16H4m5-5-5 5 5 5',
   status: 'M2 12h5l3-8 4 16 3-8h5',
   display: 'M3 4h18v13H3zM12 17v4m-4 0h8',
+  columns: 'M3 5h18v14H3zM9 5v14m6-14v14',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
   memory: 'M5 5h14v14H5zM9 9h6v6H9zM9 5V2m6 3V2M9 22v-3m6 3v-3M5 9H2m3 6H2m20-6h-3m3 6h-3',
   network: 'M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6zM9 12l2 2 4-5',

@@ -13,16 +13,13 @@ const { importFile, preview, previewing, decisions, exportConfig, selectImport, 
 <template>
   <section class="panel settings-section">
     <h2><SettingsIcon name="config" />{{ t('transferTitle') }}</h2>
-    <p>{{ t('transferHelp') }}</p>
     <div class="config-columns">
       <div class="config-card">
         <h3><SettingsIcon name="export" />{{ t('exportJSON') }}<SettingHelp :label="t('exportJSON')" :text="t('exportHelp')" /></h3>
-        <p>{{ t('exportSummary') }}</p>
         <button class="button button--secondary" type="button" @click="exportConfig">{{ t('download') }}</button>
       </div>
       <div class="config-card">
-        <h3><SettingsIcon name="import" />{{ t('importJSON') }}<SettingHelp :label="t('importJSON')" :text="t('importHelp')" /></h3>
-        <p>{{ t('importSummary') }}</p>
+        <h3><SettingsIcon name="import" />{{ t('importJSON') }}</h3>
         <label class="file-button">{{ t('chooseFile') }}<input type="file" accept="application/json,.json" @change="selectImport" /></label>
         <small v-if="importFile">{{ t('selected', { file: importFile.name }) }}</small>
         <button class="button button--primary" type="button" :disabled="!importFile || previewing" @click="previewImport">{{ previewing ? t('previewing') : t('preview') }}</button>
@@ -62,3 +59,7 @@ const { importFile, preview, previewing, decisions, exportConfig, selectImport, 
     </div>
   </section>
 </template>
+
+<style scoped>
+.config-card h3 { min-height: 30px; margin-bottom: 16px; }
+</style>

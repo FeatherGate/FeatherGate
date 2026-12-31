@@ -448,8 +448,7 @@ td > .table-subline:only-child { margin: 0; font-size: 12.5px; }
 .bar-chart { position: relative; }
 .bar-chart__track { background: none; border-radius: 0; border-bottom: 1px solid var(--line); }
 .bar-chart__track i { width: min(36px, 58%); border-radius: 5px 5px 0 0; background: linear-gradient(#25b884, var(--accent)); }
-.gw-pages-requests td:last-child,
-.gw-pages-requests th:last-child { width: 1%; white-space: nowrap; }
+.gw-pages-requests [data-column="details"] { white-space: nowrap; }
 .reasoning-cell .table-subline,
 td > .table-subline:only-child { white-space: nowrap; }
 
@@ -548,7 +547,7 @@ td:last-child > .text-button:hover { color: var(--accent-dark); }
 td:last-child > .text-button--danger { color: var(--gw-ink-3); }
 td:last-child > .text-button--danger:hover { color: var(--gw-bad); }
 td:last-child > .text-button + .text-button { margin-left: 10px; }
-.gw-pages-requests td:last-child > .text-button { color: var(--accent-dark); font-weight: 600; }
+.gw-pages-requests td[data-column="details"] > .text-button { color: var(--accent-dark); font-weight: 600; }
 
 /* ---------- Providers ---------- */
 .gw-pages-sync-error { display: block; max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -686,9 +685,7 @@ input[type="file"]::file-selector-button:hover { background: var(--gw-surface-2)
 .signal-line { margin-top: 40px; }
 .login-card { width: min(420px, 100% - 40px); padding: 36px; border-color: var(--line); border-radius: 16px; box-shadow: var(--gw-shadow-pop); }
 .login-card h2 { margin-bottom: 20px; font-size: 22px; letter-spacing: -.01em; }
-.login-card .setting-label { min-height: 22px; }
-.login-card .setting-label label { font-size: 14px; cursor: pointer; }
-.login-card .setting-label .setting-help { margin-block: -4px; }
+.login-card .form-field > label { min-height: 22px; font-size: 14px; font-weight: 500; color: var(--gw-ink-2); cursor: pointer; }
 .login-card .form-field input { min-height: 40px; font-size: 14px; }
 .login-card form { gap: 16px; }
 .login-card .button--block { min-height: 38px; }
@@ -712,20 +709,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 
-/* Requests table: fixed layout so long model/route names ellipsize instead of widening the
-   table past the panel (live data is wider than any fixture). Below 1000 px it scrolls. */
-.gw-pages-requests table { table-layout: fixed; min-width: 1000px; }
-.gw-pages-requests th:nth-child(1) { width: 96px; }
-.gw-pages-requests th:nth-child(4) { width: 160px; }
-.gw-pages-requests th:nth-child(5) { width: 96px; }
-.gw-pages-requests th:nth-child(6) { width: 116px; }
-.gw-pages-requests th:nth-child(7) { width: 72px; }
-.gw-pages-requests th:nth-child(8) { width: 104px; }
-.gw-pages-requests th:nth-child(9) { width: 60px; }
-.gw-pages-requests td { overflow: hidden; }
+/* Log columns carry their own widths. Only the table scrolls when selections exceed its panel. */
+.gw-pages-requests .table-wrap:not(.gw-cards) table { table-layout: fixed; min-width: var(--log-min-width); }
+.gw-pages-requests .table-wrap:not(.gw-cards) :is(th,td) { padding-inline: 9px; }
+.gw-pages-requests .table-wrap:not(.gw-cards) td { overflow: hidden; text-overflow: ellipsis; }
+.gw-pages-requests .table-wrap:not(.gw-cards) [data-column="details"] { padding-right: 14px; }
+.gw-pages-requests [data-column="cost"] { font-variant-numeric: tabular-nums; }
+.gw-pages-requests .request-outcome .status-pill { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.gw-pages-requests .request-outcome .status-pill i { flex: none; }
+.gw-pages-requests .gw-cards td[data-column="cost"] { overflow-wrap: anywhere; }
 .gw-pages-requests .gw-req-cell { max-width: none; }
 .gw-pages-requests .reasoning-cell strong,
-.gw-pages-requests .reasoning-cell .table-subline { display: block; overflow: hidden; text-overflow: ellipsis; }
+.gw-pages-requests td .table-subline { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gw-pages-requests .reasoning-cell .table-subline { margin-right: 0; }
+.gw-pages-requests td[data-column="delivery"],
+.gw-pages-requests td[data-column="streamOutcome"] { overflow-wrap: anywhere; }
 
 /* ==========================================================================
    Card tables. theme.ui.js adds .gw-cards to a .table-wrap whose table does not
@@ -792,12 +790,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .table-wrap.gw-cards .gw-req-line, .table-wrap.gw-cards .gw-mono-meta { white-space: nowrap; }
 .table-wrap.gw-cards tbody td .status-pill { margin: 0; }
 
-/* Requests: key/model is the title, the time sits at the top right. */
-.gw-pages-requests .gw-cards tbody td:nth-child(2) { order: -2; grid-column: 1 / -2; font-size: 14px; }
-.gw-pages-requests .gw-cards tbody td:nth-child(2)::before { display: none; }
-.gw-pages-requests .gw-cards tbody td:first-child { order: -1; grid-column: -2 / -1; align-self: start; color: var(--gw-ink-3); font-size: 12.5px; text-align: right !important; }
-.gw-pages-requests .gw-cards tbody td:nth-child(n) { display: block; }
+/* Only the key/model and time make an unlabelled log card header.
+   Every other metric keeps its label, including when selected alone. */
+.gw-pages-requests .gw-cards .gw-req-row td[data-column] { grid-column: auto; font-size: 13px; }
+.gw-pages-requests .gw-cards .gw-req-row td[data-label]::before { display: block; }
+.gw-pages-requests .gw-cards .gw-req-row td[data-column="keyModel"] { order: -2; grid-column: 1 / -1; font-size: 14px; }
+.gw-pages-requests .gw-cards .gw-req-row td[data-column="time"] { order: -1; grid-column: 1 / -1; color: var(--gw-ink-3); font-size: 12.5px; }
+.gw-pages-requests .gw-cards .gw-req-row td[data-column="details"] { grid-column: 1 / -1; }
+.gw-pages-requests .gw-cards .gw-req-row td:is([data-column="keyModel"], [data-column="time"], [data-column="details"])::before { display: none; }
 .gw-pages-requests .gw-cards .request-reason { max-width: none; }
+.gw-pages-requests .gw-cards .gw-req-row { grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr)); }
+@media (min-width: 375px) {
+  .gw-pages-requests .gw-cards tr:has([data-column="time"]) td[data-column="keyModel"] { grid-column: 1 / -2; }
+  .gw-pages-requests .gw-cards tr:has([data-column="keyModel"]) td[data-column="time"] { grid-column: -2 / -1; text-align: right !important; }
+}
 
 /* Routes: the capability matrix gets its own line. */
 .gw-cards .gw-route-state { min-width: 0; max-width: none; }
@@ -833,23 +839,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .route-order .order-buttons { grid-column: auto; }
   .group-card > footer { gap: 6px 16px; padding: 10px 16px; }
   .group-card > header, .route-order { padding-left: 16px; padding-right: 16px; }
-}
-/* Live rows carry "思考 420 · 缓存 306,944": give tokens room and ellipsize any meta line. */
-.gw-pages-requests th:nth-child(6) { width: 172px; }
-.gw-pages-requests th:nth-child(8) { width: 96px; }
-/* Fit “Unspecified → medium” and the key policy badge beside the right-aligned Details action. */
-.gw-pages-requests:lang(en) th:nth-child(8) { width: 168px; }
-.gw-pages-requests:lang(en) .reasoning-cell { padding-right: 0; }
-.gw-pages-requests td .table-subline { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gw-pages-requests th:nth-child(4) { width: 150px; }
-.gw-pages-requests th:nth-child(5) { width: 112px; }
-/* Mid widths: fallback count and reasoning stay in the detail dialog so names keep their room. */
-@media (max-width: 1280px) and (min-width: 761px) {
-  .gw-pages-requests table { min-width: 720px; }
-  .gw-pages-requests th:nth-child(7), .gw-pages-requests td:nth-child(7),
-  .gw-pages-requests th:nth-child(8), .gw-pages-requests td:nth-child(8) { display: none; }
-  .gw-pages-requests th:nth-child(1) { width: 88px; }
-  .gw-pages-requests th:nth-child(6) { width: 150px; }
 }
 /* Laptop widths: tighten the widest cells so Routes and Providers stay tables down to ~1280 px. */
 @media (max-width: 1440px) {

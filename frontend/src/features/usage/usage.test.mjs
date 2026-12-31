@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { axisTicks, chartLayout } from './chart.ts'
+import { setTimeZone } from '../../i18n/time.ts'
+import { axisTicks, bucketLabel, chartLayout } from './chart.ts'
 import { costComposition } from './composition.ts'
 import { cacheSavingsRate, describeChange, relativeChange } from './metrics.ts'
 import { sortRows, usageColumns, usageCSV } from './table.ts'
@@ -9,7 +10,7 @@ import { chooseRange, drillInto, readView, requestsHref, usageQuery, viewHash, v
 const NOW = Date.parse('2026-12-20T16:30:00Z') // 00:30 on the 21st in Asia/Shanghai
 const day = 86_400_000
 
-test('ranges are Shanghai calendar days, also just after midnight there', () => {
+test('default ranges use Shanghai calendar days, also just after midnight there', () => {
   const range = (key, extra) => viewRange({ range: key, from: '', to: '', ...extra }, NOW).map(ms => new Date(ms).toISOString())
   assert.deepEqual(range('today'), ['2026-12-20T16:00:00.000Z', '2026-12-20T16:30:00.000Z'])
   assert.deepEqual(range('7d'), ['2026-12-14T16:00:00.000Z', '2026-12-20T16:30:00.000Z'])
@@ -19,6 +20,62 @@ test('ranges are Shanghai calendar days, also just after midnight there', () => 
   assert.deepEqual(range('custom', { from: '2026-12-21', to: '2026-12-21' }), range('today'))
   assert.deepEqual(viewRange({ range: 'today' }, NOW - 1_800_000), [NOW - 1_800_000, NOW - 1_800_000 + 1])
   assert.deepEqual(chooseRange(readView('#/usage?range=7d'), 'custom', NOW), { range: 'custom', from: '2026-12-15', to: '2026-12-21' })
+})
+
+test('calendar days follow both New York clock changes, while 24h always rolls', t => {
+  t.after(() => setTimeZone('gateway'))
+  assert.equal(setTimeZone('America/New_York'), true)
+  const query = (params, now = NOW) => usageQuery(readView('#/usage?range=' + params), now)
+  for (const [date, start, end] of [
+    ['2026-03-08', '2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'],
+    ['2026-11-01', '2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z'],
+  ]) {
+    const custom = query(`custom&from=${date}&to=${date}`)
+    assert.equal(custom.get('timezone'), 'America/New_York')
+    assert.equal(custom.has('all_time'), false)
+    assert.deepEqual([custom.get('from'), custom.get('to')], [start, end])
+    const now = Date.parse(end) - 1
+    assert.equal(query('today', now).get('from'), start)
+    assert.equal(Date.parse(query('24h', now).get('from')), now - day)
+    assert.equal(query('7d', now).get('from'), new Date(Date.parse(start) - 6 * day).toISOString())
+  }
+  const autumn = Date.parse('2026-11-04T10:00:00Z')
+  assert.equal(query('7d', autumn).get('from'), '2026-10-29T04:00:00.000Z')
+  assert.equal(query('30d', autumn).get('from'), '2026-10-06T04:00:00.000Z')
+  assert.equal(query('90d', autumn).get('from'), '2026-08-07T04:00:00.000Z')
+  assert.equal(query('all').get('all_time'), 'true')
+  assert.equal(query('all').get('from'), '2020-01-01T05:00:00.000Z')
+})
+
+test('a fixed offset keeps calendar dates in presets, queries and chart labels', t => {
+  t.after(() => setTimeZone('gateway'))
+  assert.equal(setTimeZone('+05:45'), true)
+  const view = readView('#/usage?range=today')
+  const now = Date.parse('2026-12-20T18:22:00Z')
+  assert.deepEqual(chooseRange(view, 'custom', now), { range: 'custom', from: '2026-12-21', to: '2026-12-21' })
+  const query = new URLSearchParams(usageQuery(view, now).toString())
+  assert.equal(query.get('timezone'), '+05:45')
+  assert.equal(query.get('from'), '2026-12-20T18:15:00.000Z')
+  assert.equal(bucketLabel(query.get('from'), 'day'), '12-21')
+  assert.equal(bucketLabel(query.get('from'), 'week', true), '12-21 起一周')
+  assert.equal(bucketLabel(query.get('from'), 'hour'), '00:00')
+})
+
+test('hourly labels disambiguate both sides of a two-hour change without adjacent points', t => {
+  t.after(() => setTimeZone('gateway'))
+  assert.ok(setTimeZone('Antarctica/Troll'))
+  assert.equal(bucketLabel('2026-10-24T23:00:00Z', 'hour'), '01:00 UTC+2')
+  assert.equal(bucketLabel('2026-10-25T01:00:00Z', 'hour'), '01:00 UTC')
+  assert.equal(bucketLabel('2026-10-25T02:00:00Z', 'hour', true), '10-25 02:00 UTC')
+  assert.equal(bucketLabel('2026-10-25T03:00:00Z', 'hour', true), '10-25 03:00')
+})
+
+test('a skipped date cannot be selected but the preceding day is still complete', t => {
+  t.after(() => setTimeZone('gateway'))
+  assert.equal(setTimeZone('Pacific/Apia'), true)
+  const range = date => viewRange({ range: 'custom', from: date, to: date }, NOW)
+  assert.throws(() => range('2011-12-30'))
+  assert.deepEqual(range('2011-12-29'), [Date.parse('2011-12-29T10:00:00Z'), Date.parse('2011-12-30T10:00:00Z')])
 })
 
 test('a view survives its link, and only differences from the default are written', () => {

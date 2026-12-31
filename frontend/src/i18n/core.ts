@@ -9,9 +9,18 @@ export function readPreference(key: string): string | null {
 
 export const storageUnavailable = ref(false)
 
+// Storage may be disabled in a private browsing context. The live session still works.
+export function trySavePreference(key: string, value: string): boolean {
+  try {
+    window.localStorage.setItem(key, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function savePreference(key: string, value: string) {
-  // Storage may be disabled in a private browsing context. The live session still works.
-  try { window.localStorage.setItem(key, value) } catch { storageUnavailable.value = true }
+  if (!trySavePreference(key, value)) storageUnavailable.value = true
 }
 
 export const language = ref<Language>(readPreference(preferenceKey) === 'en' ? 'en' : 'zh-CN')

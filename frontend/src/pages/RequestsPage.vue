@@ -2,7 +2,7 @@
 import SettingHelp from '../components/SettingHelp.vue'
 import { logText as l } from '../i18n/messages/requestFilters.ts'
 import { requestsText as t } from '../i18n/messages/requests.ts'
-import { businessTimeZone, displayTimeZone } from '../i18n/time.ts'
+import { displayTimeZone } from '../i18n/time.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { api, ApiError } from '../api.ts'
 import { reportRows } from '../reportRows.ts'
@@ -13,20 +13,23 @@ import { normalizeRequestRecord } from '../diagnostics.ts'
 import { emptyFilters, filtersFromHash, preserveDraftTimes, requestHash, requestQuery, type FilterName, type FilterOptions } from '../features/requests/filters.ts'
 import RequestDetail from '../features/requests/RequestDetail.vue'
 import RequestFilters from '../features/requests/RequestFilters.vue'
+import { requestColumns } from '../features/requests/columns.ts'
+import { columnSelection as selected } from '../features/requests/columnPreferences.ts'
+import ColumnMenu from '../features/requests/ColumnMenu.vue'
 import RequestRow from '../features/requests/RequestRow.vue'
 import { errorMessage, formatNumber, unwrapItems } from '../format.ts'
 import { normalizeModelGroups, normalizeProviders, normalizeRoutes } from '../normalize.ts'
 import type { RequestRecord } from '../types.ts'
-
-const zone = computed(() => displayTimeZone.value === businessTimeZone
-  ? t('shanghaiZone', { zone: displayTimeZone.value })
-  : displayTimeZone.value)
 
 const pageSize = 30
 const pollInterval = 5000
 const noOptions: FilterOptions = { keys: [], groups: [], routes: [], providers: [] }
 
 const records = ref<RequestRecord[]>([])
+// Size for the longest exact amount on this page, including the dollar sign.
+const costChars = computed(() => records.value.reduce((width, r) => Math.max(width, 1 + (r.cost?.length ?? 0)), 0))
+const columns = computed(() => requestColumns(selected.value, costChars.value))
+const minWidth = computed(() => columns.value.reduce((sum, col) => sum + col.width, 0))
 const total = ref<number | null>(null)
 const page = ref(1)
 const loading = ref(false)
@@ -217,8 +220,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <PageHeader eyebrow="Records" :title="t('title')" :description="l('intro', { zone })">
-      <template #actions><button class="button button--secondary" type="button" @click="load(filters, true)">{{ t('refresh') }}</button></template>
+    <PageHeader :title="t('title')">
+      <template #actions>
+        <ColumnMenu />
+        <button class="button button--secondary" type="button" @click="load(filters, true)">{{ t('refresh') }}</button>
+      </template>
     </PageHeader>
 
     <RequestFilters :filters="filters" :applied="applied" :options="options" :unavailable="optionsUnavailable" @retry="loadOptions" @apply="applyFilters" @reset="resetFilters" @remove="removeFilter" />
@@ -227,27 +233,25 @@ onBeforeUnmount(() => {
     <section class="panel gw-pages-requests">
       <details class="editor-more log-guide">
         <summary>{{ l('guide') }}</summary>
-        <p>{{ l('timingHelp') }}</p>
+        <p>{{ t('timingHelp') }}</p>
         <p>{{ t('cacheNote') }}</p>
         <p>{{ l('fallbackHelp') }}</p>
       </details>
-      <TableWrap>
-        <table>
+      <TableWrap scroll-on-desktop>
+        <table :style="{ '--log-min-width': minWidth + 'px' }">
           <thead>
             <tr>
-              <th class="gw-col-time">{{ t('time') }}</th>
-              <th>{{ t('keyModel') }}</th><th>{{ t('route') }}</th><th>{{ t('result') }}</th>
-              <th class="gw-num time-head">{{ t('timing') }}<SettingHelp :label="t('timing')" :text="l('timingHelp')" /></th>
-              <th class="gw-num">{{ t('tokens') }}<SettingHelp :label="t('tokens')" :text="t('cacheNote')" /></th>
-              <th class="gw-num">{{ l('fallback') }}</th>
-              <th>{{ t('reasoning') }}</th>
-              <th class="align-right">{{ t('details') }}</th>
+              <th v-for="col in columns" :key="col.id" scope="col" :data-column="col.id"
+                :class="{ 'gw-num': col.numeric, 'align-right': col.id === 'details' }"
+                :style="{ width: col.flexible ? undefined : col.width + 'px' }">
+                {{ col.label }}<SettingHelp v-if="col.help" :label="col.label" :text="col.help" />
+              </th>
             </tr>
           </thead>
           <tbody>
-            <RequestRow v-for="record in records" :key="record.id" :request="record" @open="detail = record" />
-            <tr v-if="!loading && !records.length && !error"><td colspan="9" class="empty-cell">{{ t('empty') }}</td></tr>
-            <tr v-if="loading"><td colspan="9" class="empty-cell">{{ t('loading') }}</td></tr>
+            <RequestRow v-for="record in records" :key="record.id" :request="record" :selected="selected" :columns="columns" @open="detail = record" />
+            <tr v-if="!loading && !records.length && !error"><td :colspan="columns.length" class="empty-cell">{{ t('empty') }}</td></tr>
+            <tr v-if="loading"><td :colspan="columns.length" class="empty-cell">{{ t('loading') }}</td></tr>
           </tbody>
         </table>
       </TableWrap>
@@ -270,10 +274,5 @@ onBeforeUnmount(() => {
 .log-guide:not(:has(+ .gw-cards)) { display: none; }
 .log-guide p { margin: 8px 0 0; font-size: 14px; line-height: 1.55; }
 th :deep(.setting-help) { vertical-align: middle; margin-block: -6px; }
-.gw-pages-requests th.time-head:nth-child(5) { width: 132px; }
-.gw-pages-requests:lang(en) th.time-head:nth-child(5) { width: 156px; }
 .pagination { flex-wrap: wrap; gap: 8px; }
-@media (min-width: 761px) and (max-width: 1280px) {
-  .gw-pages-requests:lang(en) :deep(.table-wrap:not(.gw-cards) table) { min-width: 810px; }
-}
 </style>

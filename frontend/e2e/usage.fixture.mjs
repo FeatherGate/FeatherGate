@@ -98,10 +98,18 @@ function rowsFor(group, group2) {
 }
 
 const point = (cost, success_rate) => metrics({ requests: cost + 1, cost_nano: cost * 1e9, success_rate })
-const starts = ['2026-12-18T00:00:00+08:00', '2026-12-19T00:00:00+08:00', '2026-12-20T00:00:00+08:00']
+// The three illustrative calendar days have no clock change in our test zones.
+// Transition scenarios supply their own exact hourly boundaries.
+function sampleDays(zone = 'Asia/Shanghai') {
+  const fmt = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'longOffset' })
+  return [18, 19, 20].map(day => {
+    const offset = fmt.formatToParts(Date.UTC(2026, 11, day)).find(p => p.type === 'timeZoneName').value
+    return { start: '2026-12-' + day + 'T00:00:00' + (offset === 'GMT' ? 'Z' : offset.slice(3)) }
+  })
+}
 
 export function usageResponse(query, changes = {}) {
-  const { from, to, group, group2 = '', split = '', metric, bucket, end_exclusive, distinct_names, ...rest } = query
+  const { from, to, timezone = 'Asia/Shanghai', all_time, group, group2 = '', split = '', metric, bucket, end_exclusive, distinct_names, ...rest } = query
   const span = Date.parse(to) - Date.parse(from)
   const previousFrom = new Date(Date.parse(from) - span).toISOString()
   const groups = split
@@ -112,18 +120,19 @@ export function usageResponse(query, changes = {}) {
       ]
     : [{ value: '__all__', points: [point(1, 1), point(2, 0.5), point(0, null)] }]
   return {
-    range: { from, to, bucket: bucket === 'auto' ? 'day' : bucket, previous_from: previousFrom, previous_to: from },
+    range: { from, to, timezone, bucket: bucket === 'auto' ? 'day' : bucket, previous_from: previousFrom, previous_to: from },
     query: { group, group2, split, metric, top: 6, filters: rest },
     totals, previous,
-    series: { split, buckets: starts.map(start => ({ start })), groups },
+    series: { split, buckets: sampleDays(timezone), groups },
     rows: rowsFor(group, group2), rows_truncated: false, options, routes,
     ...changes,
   }
 }
 
 export function emptyUsageResponse(query) {
+  const buckets = sampleDays(query.timezone)
   return usageResponse(query, {
     totals: metrics(), previous: metrics(), rows: [], routes: {}, options: Object.fromEntries(Object.keys(options).map(dim => [dim, []])),
-    series: { split: '', buckets: starts.map(start => ({ start })), groups: [{ value: '__all__', points: starts.map(() => metrics()) }] },
+    series: { split: '', buckets, groups: [{ value: '__all__', points: buckets.map(() => metrics()) }] },
   })
 }

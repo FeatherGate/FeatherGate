@@ -54,6 +54,8 @@ var usageMetrics = []string{"requests", "failures", "success_rate", "tokens", "i
 
 type UsageQuery struct {
 	From, To      time.Time
+	Timezone      *time.Location // nil preserves the legacy Shanghai range rules
+	AllTime       bool
 	EndExclusive  bool
 	DistinctNames bool
 	Bucket        string // auto, hour, day, week
@@ -98,23 +100,34 @@ func usageQueryError(message string) *APIError {
 }
 
 // ParseUsageQuery reads GET /admin/api/usage parameters. The default view is the last 30 days
-// (Asia/Shanghai calendar days, today included) grouped by route.
+// (local calendar days, today included) grouped by route.
 func ParseUsageQuery(values url.Values, now time.Time, loc *time.Location) (UsageQuery, error) {
-	local := now.In(loc)
+	zone, err := parseReportZone(values, "invalid_usage_query")
+	if err != nil {
+		return UsageQuery{}, err
+	}
+	if zone != nil {
+		loc = zone
+	}
 	q := UsageQuery{
-		To:      now,
-		From:    time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -29),
-		Bucket:  "auto",
-		Group:   "route",
-		Metric:  "requests",
-		Top:     usageDefaultTop,
-		Filters: map[string]string{},
+		Timezone: zone,
+		To:       now,
+		From:     reportDay(now.In(loc), -29),
+		Bucket:   "auto",
+		Group:    "route",
+		Metric:   "requests",
+		Top:      usageDefaultTop,
+		Filters:  map[string]string{},
 	}
 	exclusive, err := parseEndExclusive(values)
 	if err != nil {
 		return q, err
 	}
 	q.EndExclusive = exclusive
+	q.AllTime, err = parseReportFlag(values, "all_time", "invalid_usage_query")
+	if err != nil {
+		return q, err
+	}
 	q.DistinctNames, err = parseReportFlag(values, "distinct_names", "invalid_usage_query")
 	if err != nil {
 		return q, err
@@ -343,24 +356,11 @@ func usageBucketStart(t time.Time, bucket string, loc *time.Location) time.Time 
 	t = t.In(loc)
 	switch bucket {
 	case "hour":
-		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), 0, 0, 0, loc)
+		return reportHour(t, false)
 	case "week":
-		day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
-		return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
+		return reportDay(t, -((int(t.Weekday()) + 6) % 7))
 	default:
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
-	}
-}
-
-// usageBucketStep is the bucket length. Asia/Shanghai has no DST, so buckets are uniform.
-func usageBucketStep(bucket string) time.Duration {
-	switch bucket {
-	case "hour":
-		return time.Hour
-	case "week":
-		return 7 * 24 * time.Hour
-	default:
-		return 24 * time.Hour
+		return reportDay(t, 0)
 	}
 }
 
@@ -610,34 +610,34 @@ func (s *Store) UsageAnalytics(ctx context.Context, q UsageQuery) (map[string]an
 }
 
 func (s *Store) readUsageReport(ctx context.Context, db requestSnapshot, q UsageQuery) (*usageReport, error) {
-	var earliest sql.NullInt64
-	if err := db.QueryRowContext(ctx, `SELECT min(started_at) FROM request_logs`).Scan(&earliest); err != nil {
-		return nil, err
-	}
-	// "All time" and other ranges reaching before the first request start at that request.
-	if earliest.Valid {
-		if first := time.UnixMilli(earliest.Int64); q.From.Before(first) && first.Before(q.To) {
-			q.From = usageBucketStart(first, "day", s.shanghai)
+	loc := cmp.Or(q.Timezone, s.shanghai)
+	if q.Timezone == nil || q.AllTime {
+		var earliest sql.NullInt64
+		if err := db.QueryRowContext(ctx, `SELECT min(started_at) FROM request_logs`).Scan(&earliest); err != nil {
+			return nil, err
+		}
+		if first := time.UnixMilli(earliest.Int64); earliest.Valid && q.From.Before(first) && first.Before(q.To) {
+			day := usageBucketStart(first, "day", loc)
+			// Preserve automatic snapping for old callers only. An explicit
+			// all-time request can trim empty days but never extend the range.
+			if (q.Timezone == nil && !q.AllTime) || day.After(q.From) {
+				q.From = day
+			}
 		}
 	}
 	bucket := q.Bucket
 	if bucket == "auto" || bucket == "" {
 		bucket = usageAutoBucket(q.To.Sub(q.From))
 	}
-	step := usageBucketStep(bucket)
-	firstBucket := usageBucketStart(q.From, bucket, s.shanghai)
 	// All SQL ranges use an exclusive end. Keep the last instant in the
 	// chart as well, including a boundary millisecond for legacy callers.
 	endMS := q.To.UnixMilli() + 1
 	if q.EndExclusive {
 		endMS = ceilUnixMilli(q.To)
 	}
-	count := int(time.UnixMilli(endMS-1).Sub(firstBucket)/step) + 1
-	// Older callers could request exactly 1500 full buckets including the
-	// endpoint. Keep accepting this single extra boundary instant.
-	legacyBoundary := !q.EndExclusive && q.To.Equal(firstBucket.Add(usageMaxBuckets*step))
-	if count > usageMaxBuckets && !legacyBoundary {
-		return nil, usageQueryError("too many buckets for this range; choose a coarser bucket")
+	starts, err := usageBucketStarts(q, bucket, loc, endMS)
+	if err != nil {
+		return nil, err
 	}
 	previousFrom := q.From.Add(-q.To.Sub(q.From))
 	previousMS, startMS := previousFrom.UnixMilli(), q.From.UnixMilli()
@@ -650,7 +650,7 @@ func (s *Store) readUsageReport(ctx context.Context, db requestSnapshot, q Usage
 		return nil, err
 	}
 	routes := make(map[int64]Route, len(routeList))
-	report := newUsageReport(q, bucket, firstBucket, previousFrom, step, count)
+	report := newUsageReport(q, bucket, starts, previousFrom)
 	for _, route := range routeList {
 		routes[route.ID] = route
 		info := usageRouteInfo{RouteID: route.ID, Provider: route.ProviderName, CostType: route.CostType,

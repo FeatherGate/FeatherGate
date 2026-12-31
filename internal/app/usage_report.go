@@ -16,9 +16,9 @@ type usagePoints map[int]*usageAgg
 type usageReport struct {
 	q                    UsageQuery
 	bucket               string
-	start, previousFrom  time.Time
-	step                 time.Duration
-	count                int
+	starts               []time.Time
+	folds                map[int][2]int64
+	previousFrom         time.Time
 	group, second, split int
 	options              [usageDimCount]map[string]*usageOption
 	routeInfo            map[string]usageRouteInfo
@@ -27,12 +27,22 @@ type usageReport struct {
 	series               map[string]usagePoints
 }
 
-func newUsageReport(q UsageQuery, bucket string, start, previousFrom time.Time, step time.Duration, count int) *usageReport {
+func newUsageReport(q UsageQuery, bucket string, starts []time.Time, previousFrom time.Time) *usageReport {
 	report := &usageReport{
-		q: q, bucket: bucket, start: start, previousFrom: previousFrom, step: step, count: count,
+		q: q, bucket: bucket, starts: starts, previousFrom: previousFrom,
 		group: usageDimIndex(q.Group), second: usageDimIndex(q.Group2), split: usageDimIndex(q.Split),
 		groups: make(map[usageKey]*usageAgg), prior: make(map[usageKey]*usageAgg),
 		series: make(map[string]usagePoints), routeInfo: make(map[string]usageRouteInfo),
+	}
+	if bucket != "hour" {
+		for i, start := range starts {
+			if back, again := midnightFold(start); i > 0 && !back.IsZero() {
+				if report.folds == nil {
+					report.folds = make(map[int][2]int64)
+				}
+				report.folds[i] = [2]int64{back.UnixMilli(), again.UnixMilli()}
+			}
+		}
 	}
 	for i := range report.options {
 		report.options[i] = make(map[string]*usageOption)
@@ -83,7 +93,15 @@ func (v *usageReport) add(r *usageRow, previous bool) {
 			points = make(usagePoints)
 			v.series[name] = points
 		}
-		index := int((r.started - v.start.UnixMilli()) / v.step.Milliseconds())
+		index, exact := slices.BinarySearchFunc(v.starts, r.started, func(start time.Time, ms int64) int {
+			return cmp.Compare(start.UnixMilli(), ms)
+		})
+		if !exact && index > 0 {
+			index--
+		}
+		if fold, ok := v.folds[index]; ok && r.started >= fold[0] && r.started < fold[1] {
+			index--
+		}
 		if points[index] == nil {
 			points[index] = &usageAgg{}
 		}
@@ -161,9 +179,9 @@ func (v *usageReport) result(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	buckets := make([]map[string]any, v.count)
+	buckets := make([]map[string]any, len(v.starts))
 	for i := range buckets {
-		buckets[i] = map[string]any{"start": v.start.Add(time.Duration(i) * v.step)}
+		buckets[i] = map[string]any{"start": v.starts[i]}
 	}
 	optionOut := make(map[string][]usageOption, usageDimCount)
 	for i, name := range usageDimensions {
@@ -180,7 +198,7 @@ func (v *usageReport) result(ctx context.Context) (map[string]any, error) {
 		optionOut[name] = list
 	}
 	return map[string]any{
-		"range":  map[string]any{"from": q.From, "to": q.To, "bucket": v.bucket, "previous_from": v.previousFrom, "previous_to": q.From},
+		"range":  map[string]any{"from": q.From, "to": q.To, "bucket": v.bucket, "timezone": v.starts[0].Location().String(), "previous_from": v.previousFrom, "previous_to": q.From},
 		"query":  map[string]any{"group": q.Group, "group2": q.Group2, "split": q.Split, "metric": q.Metric, "top": q.Top, "filters": q.Filters},
 		"totals": v.totals.json(), "previous": v.previous.json(),
 		"series": map[string]any{"split": q.Split, "buckets": buckets, "groups": seriesGroups},
@@ -228,7 +246,7 @@ func (v *usageReport) rankedSeries(ctx context.Context) ([]map[string]any, error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		pts := make([]map[string]any, v.count)
+		pts := make([]map[string]any, len(v.starts))
 		for i := range pts {
 			p := l.points[i]
 			if p == nil {

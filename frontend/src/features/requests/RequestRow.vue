@@ -4,10 +4,14 @@ import { requestsText as t } from '../../i18n/messages/requests.ts'
 import { computed } from 'vue'
 import RequestOutcome from '../../components/RequestOutcome.vue'
 import { formatDate, formatDuration, formatNumber, formatRatio } from '../../format.ts'
+import { deliveryModeLabel, tpsPresentation } from '../../diagnostics.ts'
+import { valueLabel } from '../usage/labels.ts'
+import { requestCost } from './cost.ts'
+import type { FieldSelection, LogColumn } from './columns.ts'
 import { listTrace } from '../../reasoningTrace.ts'
 import type { RequestRecord } from '../../types.ts'
 
-const props = defineProps<{ request: RequestRecord }>()
+const props = defineProps<{ request: RequestRecord; columns: LogColumn[]; selected: FieldSelection }>()
 const emit = defineEmits<{ open: [] }>()
 
 const playground = computed(() => props.request.source === 'playground')
@@ -31,7 +35,7 @@ const duration = computed(() => {
 const cacheHits = computed(() => {
   const { cached_input_tokens: cached, input_tokens: input, usage_quality } = props.request
   const known = cached != null && input && cached <= input && usage_quality !== 'estimated'
-  return t('cacheHits', { value: formatRatio(known ? cached / input : null) })
+  return formatRatio(known ? cached / input : null)
 })
 
 const tokens = computed(() => {
@@ -39,35 +43,73 @@ const tokens = computed(() => {
   const count = (value?: number | null) => (value == null ? '?' : formatNumber(value))
   if (r.input_tokens == null && r.output_tokens == null) return r.audio_duration_seconds == null ? ['—'] : [t('audio', { seconds: r.audio_duration_seconds.toFixed(1) }), t('billedByTime')]
   return [`${count(r.input_tokens)} / ${count(r.output_tokens)}`, [
-    r.reasoning_tokens && t('reasoningCount', { n: formatNumber(r.reasoning_tokens) }),
+    !props.selected.reasoningTokens && r.reasoning_tokens && t('reasoningCount', { n: formatNumber(r.reasoning_tokens) }),
     r.audio_input_tokens && t('audioCount', { n: formatNumber(r.audio_input_tokens) }),
-    r.usage_quality !== 'real' && t('estimated'),
+    r.usage_quality === 'estimated' && t('estimated'),
   ].filter(Boolean).join(' · ')]
 })
 
 const reasoning = computed(() => listTrace(props.request.reasoning, props.request.attempts))
+const cost = computed(() => requestCost(props.request))
+const speed = computed(() => tpsPresentation(props.request, props.request.delivery_mode === 'nonstream'))
+const retryCount = computed(() => props.request.fallback_count > 0 ? formatNumber(props.request.fallback_count) : '')
+const countOrDash = (value?: number | null) => value == null ? '—' : formatNumber(value)
 </script>
 
 <template>
   <tr class="gw-req-row">
-    <td class="gw-col-time">{{ formatDate(request.started_at) }}</td>
-    <td class="gw-req-cell">
-      <div class="gw-req-line"><strong>{{ request.key_name }}</strong><span v-if="playground && request.key_name !== 'Playground'" class="gw-tag">Playground</span></div>
-      <small class="table-subline gw-mono-meta" :title="request.client_model">{{ request.client_model }}</small>
+    <td v-for="col in columns" :key="col.id" :data-column="col.id"
+      :class="{
+        'gw-col-time': col.id === 'time',
+        'gw-req-cell': col.flexible,
+        'gw-num': col.numeric,
+        'gw-pages-tokens': col.id === 'tokens',
+        'reasoning-cell': col.id === 'reasoning' && reasoning,
+        'align-right': col.id === 'details',
+        muted: col.id === 'route' && attempted,
+      }">
+      <template v-if="col.id === 'time'">{{ formatDate(request.started_at) }}</template>
+      <template v-else-if="col.id === 'keyModel'">
+        <div class="gw-req-line" :title="request.key_name"><strong>{{ request.key_name }}</strong><span v-if="playground && !selected.source && request.key_name !== 'Playground'" class="gw-tag">Playground</span></div>
+        <small class="table-subline gw-mono-meta" :title="request.client_model">{{ request.client_model }}</small>
+      </template>
+      <template v-else-if="col.id === 'route'">
+        <div class="gw-req-line" :title="route">{{ route }}</div>
+        <small class="table-subline" :title="provider">{{ provider }}</small>
+      </template>
+      <template v-else-if="col.id === 'result'">
+        <RequestOutcome :success="request.success" :diagnostics="request.diagnostics" :state="request.state" :http-status="request.status_code" :http-prefix="playground ? t('simulated') : ''" show-reason />
+        <small v-if="!selected.retries && retryCount" class="table-subline">{{ t('retrySummary', { n: retryCount }) }}</small>
+      </template>
+      <span v-else-if="col.id === 'endpoint'" class="gw-req-line" :title="request.endpoint">{{ valueLabel('endpoint', request.endpoint || 'unknown') }}</span>
+      <template v-else-if="col.id === 'source'">{{ playground ? 'Playground' : t('publicApi') }}</template>
+      <template v-else-if="col.id === 'timing'">
+        <template v-if="selected.duration">{{ duration[0] }}<small v-if="selected.ttft || request.state" class="table-subline">{{ duration[1] }}</small></template>
+        <template v-else>{{ request.state ? '—' : request.delivery_mode === 'nonstream_synthesized' ? duration[1] : formatDuration(request.ttft_ms) }}</template>
+      </template>
+      <template v-else-if="col.id === 'firstText'">{{ formatDuration(request.first_visible_text_ms) }}</template>
+      <template v-else-if="col.id === 'tps'">
+        <span :title="speed.description">{{ speed.value }}</span>
+        <small v-if="speed.value !== '—'" class="table-subline" :title="speed.description">{{ speed.label }}</small>
+      </template>
+      <template v-else-if="col.id === 'tokens'">
+        {{ tokens[0] }}<small v-if="selected.cache" class="table-subline">{{ t('cacheHits', { value: cacheHits }) }}</small><small v-if="tokens[1]" class="table-subline">{{ tokens[1] }}</small>
+      </template>
+      <template v-else-if="col.id === 'cache'">{{ cacheHits }}</template>
+      <span v-else-if="col.id === 'cost'" :title="cost.title">{{ cost.text }}</span>
+      <template v-else-if="col.id === 'reasoningTokens'">{{ countOrDash(request.reasoning_tokens) }}</template>
+      <template v-else-if="col.id === 'cacheWrite'">{{ countOrDash(request.cache_write_tokens) }}</template>
+      <template v-else-if="col.id === 'reasoning'">
+        <template v-if="reasoning">
+          <strong :title="reasoning.title">{{ reasoning.text }}</strong>
+          <div v-for="tag in reasoning.tags" :key="tag.text" class="table-subline" :title="reasoning.title"><span class="status-pill" :class="`status-pill--${tag.tone}`"><i aria-hidden="true" />{{ tag.text }}</span></div>
+        </template>
+        <small v-else class="table-subline">{{ t('noHistory') }}</small>
+      </template>
+      <template v-else-if="col.id === 'retries'">{{ retryCount ? t('fallbackCount', { n: retryCount }) : '—' }}</template>
+      <template v-else-if="col.id === 'delivery'">{{ deliveryModeLabel(request.delivery_mode) }}</template>
+      <template v-else-if="col.id === 'streamOutcome'">{{ request.stream_outcome ? valueLabel('stream_outcome', request.stream_outcome) : '—' }}</template>
+      <button v-else-if="col.id === 'details'" class="text-button" type="button" @click="emit('open')">{{ t('view') }}</button>
     </td>
-    <td class="gw-req-cell" :class="{ muted: attempted }">
-      <div class="gw-req-line" :title="route">{{ route }}</div>
-      <small class="table-subline">{{ provider }}</small>
-    </td>
-    <td><RequestOutcome :success="request.success" :diagnostics="request.diagnostics" :state="request.state" :http-status="request.status_code" :http-prefix="playground ? t('simulated') : ''" show-reason /></td>
-    <td class="gw-num">{{ duration[0] }}<small class="table-subline">{{ duration[1] }}</small></td>
-    <td class="gw-num gw-pages-tokens">{{ tokens[0] }}<small class="table-subline">{{ cacheHits }}</small><small v-if="tokens[1]" class="table-subline">{{ tokens[1] }}</small></td>
-    <td class="gw-num">{{ request.fallback_count ? t('fallbackCount', { n: formatNumber(request.fallback_count) }) : '—' }}</td>
-    <td v-if="reasoning" class="reasoning-cell" :title="reasoning.title">
-      <strong>{{ reasoning.text }}</strong>
-      <div v-for="tag in reasoning.tags" :key="tag.text" class="table-subline"><span class="status-pill" :class="`status-pill--${tag.tone}`"><i aria-hidden="true" />{{ tag.text }}</span></div>
-    </td>
-    <td v-else><small class="table-subline">{{ t('noHistory') }}</small></td>
-    <td class="align-right"><button class="text-button" type="button" @click="emit('open')">{{ t('view') }}</button></td>
   </tr>
 </template>

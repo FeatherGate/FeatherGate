@@ -2,7 +2,7 @@ import { usageText as t } from '../../i18n/messages/usage.ts'
 // What the page shows. The whole view lives in the URL hash, so any view can be bookmarked.
 import type { Bucket, Dimension, Filters, RangeKey, UsageData, UsageRow } from './types.ts'
 import { localizedError } from '../../i18n/core.ts'
-import { businessTimeZone } from '../../i18n/time.ts'
+import { addCalendarDays, calendarDate, dayStart, displayTimeZone } from '../../i18n/time.ts'
 import { reservedName, upgradeLegacyNames } from './names.ts'
 import { buckets, dimensions, ranges } from './labels.ts'
 import { metrics, type MetricKey } from './metrics.ts'
@@ -22,44 +22,30 @@ export interface UsageView {
   legacyNames: boolean
 }
 
-const DAY = 86_400_000
 const defaults: Omit<UsageView, 'filters' | 'legacyNames'> = {
   range: '30d', from: '', to: '', bucket: 'auto', metric: 'cost', split: '', group: 'route', group2: '', sort: '', desc: true,
 }
 
-const dayFormatter = new Intl.DateTimeFormat('en', {
-  timeZone: businessTimeZone, calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit',
-})
-
-export function shanghaiDate(ms: number): string {
-  // Never depend on a particular locale using ISO order or separators.
-  const parts = Object.fromEntries(dayFormatter.formatToParts(ms).map(part => [part.type, part.value]))
-  return `${parts.year}-${parts.month}-${parts.day}`
-}
-
-function midnight(date: string): number {
-  const ms = Date.parse(`${date}T00:00:00+08:00`)
-  return Number.isFinite(ms) && shanghaiDate(ms) === date ? ms : NaN
-}
-
-// [from, to) in epoch milliseconds, in calendar days of Asia/Shanghai.
+// [from, to) in epoch milliseconds. Only the rolling window has a fixed duration.
 export function viewRange(view: Pick<UsageView, 'range' | 'from' | 'to'>, now = Date.now()): [number, number] {
-  const today = midnight(shanghaiDate(now))
-  switch (view.range) {
-    case 'today': return [today, Math.max(now, today + 1)]
-    case '24h': return [now - DAY, now]
-    case '7d': return [today - 6 * DAY, now]
-    case '90d': return [today - 89 * DAY, now]
-    case 'all': return [midnight('2020-01-01'), now]
-    case 'custom': {
-      const from = midnight(view.from || shanghaiDate(now))
-      const end = midnight(view.to || shanghaiDate(now)) + DAY
-      // Midnight belongs to the next day. Don't extend a valid early-morning window to 01:00.
-      if (!Number.isFinite(from) || !Number.isFinite(end) || from > now || end <= from) throw localizedError(() => t('invalidDates'))
-      return [from, Math.max(Math.min(end, now), from + 1)]
+  if (view.range === '24h') return [now - 86_400_000, now]
+  if (view.range === 'all') return [dayStart('2020-01-01'), now]
+  const today = calendarDate(now)
+  if (view.range === 'custom') {
+    const from = dayStart(view.from || today)
+    const last = view.to || today
+    const lastStart = dayStart(last)
+    if (!Number.isFinite(from) || !Number.isFinite(lastStart) || from > now || lastStart < from) {
+      throw localizedError(() => t('invalidDates'))
     }
-    default: return [today - 29 * DAY, now]
+    if (last >= today) return [from, Math.max(now, from + 1)]
+    // A date-line change can skip an entire day immediately after a valid end date.
+    const next = dayStart(addCalendarDays(last, 1))
+    return [from, Number.isFinite(next) ? next : dayStart(addCalendarDays(last, 2))]
   }
+  const daysBack = { today: 0, '7d': 6, '30d': 29, '90d': 89 }[view.range]
+  const from = dayStart(addCalendarDays(today, -daysBack))
+  return [from, Math.max(now, from + 1)]
 }
 
 export function readView(hash: string): UsageView {
@@ -104,8 +90,10 @@ export function viewHash(view: UsageView): string {
 export function usageQuery(view: UsageView, now = Date.now()): URLSearchParams {
   const [from, to] = viewRange(view, now)
   const params = new URLSearchParams({
+    timezone: displayTimeZone.value,
     from: new Date(from).toISOString(), to: new Date(to).toISOString(), end_exclusive: 'true', bucket: view.bucket, group: view.group, metric: view.metric,
   })
+  if (view.range === 'all') params.set('all_time', 'true')
   if (!view.legacyNames) params.set('distinct_names', 'true')
   if (view.group2) params.set('group2', view.group2)
   if (view.split) params.set('split', view.split)
@@ -124,7 +112,7 @@ export function withFilter(filters: Filters, dimension: Dimension, value: string
 export function chooseRange(view: UsageView, range: RangeKey, now = Date.now()): Partial<UsageView> {
   if (range !== 'custom' || view.range === 'custom') return { range }
   const [from, to] = viewRange(view, now)
-  return { range, from: shanghaiDate(from), to: shanghaiDate(to) }
+  return { range, from: calendarDate(from), to: calendarDate(to) }
 }
 
 function rowFilters(view: UsageView, row: UsageRow): Filters {

@@ -47,7 +47,7 @@ function settings(routes, check, width = 1440) {
 
 test('text checks require opt-in and the gateway submits the complete policy with its revision', () => settings({
   'PATCH /settings': ({ body }) => ({ body: { ...SETTINGS, ...body, revision: 's-2' } }),
-}, async ({ panel, catalog, text, daily, incident, save, content, requests }) => {
+}, async ({ page, panel, catalog, text, daily, incident, save, content, requests }) => {
   assert.equal(await catalog.isChecked(), true)
   assert.equal(await text.isChecked(), false)
   assert.deepEqual([await daily.inputValue(), await incident.inputValue()], ['30', '8'])
@@ -55,7 +55,12 @@ test('text checks require opt-in and the gateway submits the complete policy wit
   assert.equal(await warning.isVisible(), true)
   assert.match(await warning.innerText(), /费用.*Token.*不生成图片或音频/s)
   assert.match(await text.getAttribute('aria-describedby'), /probe-cost-warning/)
-  assert.match(await panel.innerText(), /共用限额.*跨天或重启/)
+  assert.equal(await daily.getAttribute('aria-describedby'), 'probe-daily-limit-help')
+  assert.equal(await incident.getAttribute('aria-describedby'), 'probe-incident-limit-help')
+  assert.match(await page.locator('#probe-daily-limit-help').textContent(), /共用限额.*00:00（上海）/)
+  await button(panel, '了解单次故障累计上限').click()
+  assert.match(await page.getByRole('tooltip').innerText(), /共用限额.*跨天或重启/)
+  await page.keyboard.press('Escape')
   await catalog.uncheck()
   await text.check()
   assert.equal(await warning.isVisible(), true)
@@ -185,7 +190,7 @@ test('usage is read on demand, preserves the draft and distinguishes missing cos
     page, panel, summary, daily, reads, refresh, settled,
   }) => {
     assert.deepEqual(await summary.locator('dd').allTextContents(), ['7', '3', '4', '1,250', '$0.0025'])
-    assert.match(await summary.innerText(), /2026-12-20.*上海时间/)
+    assert.match(await summary.innerText(), /2026-12-20 · 上海/)
     assert.match(await summary.innerText(), /2 次文本验证费用未知/)
     await daily.fill('64')
     await page.clock.runFor(125_000)
@@ -214,6 +219,36 @@ test('usage is read on demand, preserves the draft and distinguishes missing cos
     assert.equal(await fits(), true)
     assert.equal(reads(), 4)
   }, 390)
+})
+
+test('Tokyo shows the gateway quota window, reset and cleanup in local time without changing settings', () =>
+  settings({}, async ({ page, summary, content, reads, section, requests }) => {
+    await page.locator('.topbar .display-trigger').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('[data-preference=zone]').selectOption('Asia/Tokyo')
+    await button(dialog, '完成').click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(await summary.locator('header span').innerText(), '2026-12-20 01:00 – 12-21 01:00 · 东京')
+    const reset = page.locator('#probe-daily-limit-help')
+    assert.match(await reset.textContent(), /下次重置.*01:00（东京）/)
+    await english(page)
+    assert.match(await reset.textContent(), /next reset.*01:00 \(Tokyo\)/)
+    assert.match(await summary.innerText(), /01:00 – 12-21 01:00 · Tokyo/)
+    assert.equal(reads(), 1)
+    await section('Log retention')
+    await content.getByText('Next at 05:10 (Tokyo)', { exact: true }).waitFor()
+    assert.doesNotMatch(await content.innerText(), /上海|Shanghai/)
+    assert.equal(requests.some(r => r.method !== 'GET'), false)
+  }, 390))
+
+test('system status advances an expired sync date but keeps an absent schedule unknown', async () => {
+  for (const [next, expected] of [['2026-07-20T20:00:00Z', '12/21 04:00'], [undefined, '—']]) {
+    await settings({ 'GET /system/status': () => ({ body: { next_automatic_sync_at: next } }) }, async ({ section, content }) => {
+      await section('系统状态')
+      const row = content.locator('.detail-grid > div').filter({ hasText: '下次模型同步' })
+      assert.equal(await row.locator('dd').innerText(), expected)
+    })
+  }
 })
 
 test('leaving the gateway cancels pending usage and the next visit reads fresh counts', () => {

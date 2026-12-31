@@ -16,7 +16,7 @@ const cards = computed(() => {
   const totals = props.totals
   const cached = share(totals.cached_input_tokens, totals.input_tokens)
   const saved = cacheSavingsRate(totals)
-  const content: Array<{ key: MetricKey; label: string; help: string; title?: string; note: string }> = [
+  const content: Array<{ key: MetricKey; label: string; help?: string; title?: string; note: string }> = [
     {
       key: 'cost', label: t('cost'), help: t('costHelp'), title: totals.cost_nano == null ? '' : `$${exactUSD(totals.cost_nano)}`,
       note: joined(
@@ -25,7 +25,7 @@ const cards = computed(() => {
       ) || t('noPaid'),
     },
     {
-      key: 'tokens', label: 'Tokens', help: t('tokensHelp'), title: formatNumber(totals.total_tokens),
+      key: 'tokens', label: 'Tokens', title: formatNumber(totals.total_tokens),
       note: joined(
         t('input', { n: formatCompact(totals.input_tokens) }), t('output', { n: formatCompact(totals.output_tokens) }),
         !!cached && t('cacheHitRate', { rate: formatRatio(cached) }),
@@ -34,9 +34,10 @@ const cards = computed(() => {
     },
     { key: 'savings', label: t('cacheSavings'), help: t('savingsHelp'), note: totals.savings_nano == null ? t('noBreakdown') : joined(t('currentPrices'), !!saved && t('saved', { rate: formatRatio(saved) })) },
     {
-      key: 'requests', label: t('requests'), help: t('requestsHelp'),
+      key: 'requests', label: t('requests'),
+      help: totals.interrupted ? t('interruptedHelp') : undefined,
       note: joined(
-        t('rate', { rate: formatRatio(totals.success_rate) }), t('failures', { n: formatNumber(totals.failures) }),
+        t(totals.running ? 'finishedRate' : 'rate', { rate: formatRatio(totals.success_rate) }), t('failures', { n: formatNumber(totals.failures) }),
         totals.interrupted != null && totals.interrupted > 0 && t('interruptedCount', { n: formatNumber(totals.interrupted) }),
         totals.running > 0 && t('active', { n: formatNumber(totals.running) }),
       ),
@@ -68,7 +69,7 @@ const cards = computed(() => {
         <span class="gw-usage-kpi-value"><strong :title="card.title">{{ card.value }}</strong><UsageChange v-if="card.change" :change="card.change" :title="card.changeTitle" /></span>
         <span class="gw-usage-kpi-note">{{ card.note }}</span>
       </button>
-      <SettingHelp :label="card.label" :text="card.help" />
+      <SettingHelp v-if="card.help" :label="card.label" :text="card.help" />
     </div>
   </section>
 </template>
@@ -76,7 +77,8 @@ const cards = computed(() => {
 <style scoped>
 .usage-metric { position: relative; min-width: 0; }
 .gw-usage-kpi { width: 100%; height: 100%; }
-.gw-usage-kpi-label { min-height: 22px; padding-right: 28px; font-size: 13px; color: var(--gw-ink-2); }
+.gw-usage-kpi-label { min-height: 22px; font-size: 13px; color: var(--gw-ink-2); }
+.usage-metric:has(.setting-help) .gw-usage-kpi-label { padding-right: 28px; }
 .usage-metric :deep(.setting-help) { position: absolute; top: 6px; right: 6px; }
 .gw-usage-kpi-value strong, .gw-usage-kpi-note { white-space: normal; overflow-wrap: anywhere; }
 .gw-usage-kpi-note { color: var(--gw-ink-2); }

@@ -82,13 +82,13 @@ test('the sidebar reports connection loss and recovery once a minute', () => {
   let online = true
   return open({ timers: 'manual', api: { 'GET /system/status': () => online ? { body: {} } : { status: 503, body: { error: 'unavailable' } } } }, async ({ page, sent }) => {
     const status = page.locator('.sidebar__footer')
-    await until(async () => assert.equal(await status.textContent(), 'Gateway onlineAsia/Shanghai'))
+    await until(async () => assert.equal(await status.textContent(), 'Gateway online'))
     online = false
     await sent('GET /system/status', () => page.clock.runFor(60_000))
-    await until(async () => assert.equal(await status.textContent(), '连接异常Asia/Shanghai'))
+    await until(async () => assert.equal(await status.textContent(), '连接异常'))
     online = true
     await sent('GET /system/status', () => page.clock.runFor(60_000))
-    await until(async () => assert.equal(await status.textContent(), 'Gateway onlineAsia/Shanghai'))
+    await until(async () => assert.equal(await status.textContent(), 'Gateway online'))
   })
 })
 
@@ -204,6 +204,7 @@ test('an empty week has no bars or false warnings, and refresh shows interruptio
       days: days([0, 0, 0, 0, 0, 0, 0]), group_total: 0, group_share: [], route_usage: [], recent: { items: [], total: 0 },
     }) : dashboard({
       today_requests: 1, today_running: 0, running: 0, today_finished: 1, today_successes: 0, today_incomplete: 1, today_success_rate: 0,
+      route_usage: Array.from({ length: 7 }, (_, i) => ({ label: 'route-' + i, value: 1 })),
       group_share: Array.from({ length: 20 }, (_, i) => ({ label: `model-${i}`, value: 1 })), group_total: 25,
       recent: { items: [runningRow({ state: 'interrupted' })], total: 1 },
     }) }),
@@ -216,6 +217,14 @@ test('an empty week has no bars or false warnings, and refresh shows interruptio
     await page.getByText('已中断', { exact: true }).waitFor()
     assert.equal(await page.locator('main tbody td').last().textContent(), '—')
     assert.equal(await page.locator('.metric-card .gw-pages-warning').textContent(), '严格完成率 0.0% · 1 次未完整结束')
+    for (const [label, count, basis] of [['近七天组内调用占比', 7, /所有现有模型组/], ['近七天实际路由使用', 6, /别名分开统计/]]) {
+      await page.getByRole('heading', { name: label + ' · 前 ' + count }).waitFor()
+      const help = page.getByRole('button', { name: '了解' + label })
+      await help.scrollIntoViewIfNeeded()
+      await help.press('Enter')
+      assert.match(await page.getByRole('tooltip').innerText(), basis)
+      await page.keyboard.press('Escape')
+    }
     assert.deepEqual(await page.locator('.group-share-list strong').allTextContents(), Array(7).fill('4.0%'))
   })
 })
@@ -351,7 +360,7 @@ test('on a phone, tables become labelled cards, nothing overflows and the menu c
     })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   }
-  await cards(['时间', 'Key / 模型', '实际 Route', '结果', '耗时 / TTFT', 'Tokens 入 / 出', '重试', '思考强度', '详情'])
+  await cards(['时间', 'Key / 模型', '实际 Route', '结果', '耗时 / TTFT', 'Tokens 入 / 出', '费用', '思考强度', '详情'])
   const sidebar = page.locator('.sidebar')
   assert.doesNotMatch(await sidebar.getAttribute('class'), /sidebar--open/)
   await page.getByRole('button', { name: '打开导航' }).click()

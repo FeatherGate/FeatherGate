@@ -39,6 +39,10 @@ test('Playground translates validation and live diagnostics without changing the
 }, async ({ page, requests }) => {
   const form = page.locator('.playground-form')
   const message = control(form, /用户消息|User Message/)
+  const warning = form.locator('#playground-charge')
+  assert.equal(await warning.isVisible(), true)
+  assert.match(await warning.innerText(), /供应商.*可能产生费用/)
+  assert.equal(await form.locator('button[type=submit]').getAttribute('aria-describedby'), 'playground-charge')
   const draft = '保留原文 · Send test request'
   await form.locator('select[required] option[value="21"]:checked').waitFor({ state: 'attached' })
   await control(form, '以下游 Key 身份测试').selectOption({ label: '测试账号' })
@@ -48,6 +52,7 @@ test('Playground translates validation and live diagnostics without changing the
   assert.equal(await form.getByRole('alert').textContent(), '历史消息 JSON 必须是数组')
   await language(page, 'en')
   assert.equal(await form.getByRole('alert').textContent(), 'Message history JSON must be an array')
+  assert.match(await warning.innerText(), /provider.*may incur charges/)
   await control(form, 'Message history JSON').fill('[]')
   const sent = await sentBy(requests, 'POST /tools/playground', () => form.getByRole('button', { name: 'Send test request' }).click())
   assert.equal(sent.headers.accept, 'text/event-stream')
@@ -82,6 +87,7 @@ test('API probe keeps temporary inputs, model IDs and raw errors across language
     ] } }),
   },
 }, async ({ page, requests }) => {
+  assert.equal(await page.locator('.tool-form-panel .form-grid .setting-help').count(), 0)
   await control(page, 'Base URL').fill('https://probe.invalid/v1')
   await control(page, 'API Key').fill('synthetic-key')
   await control(page, '模型名称').fill(model)
@@ -99,7 +105,13 @@ test('API probe keeps temporary inputs, model IDs and raw errors across language
   assert.equal(await result.locator('h2').innerText(), 'Catalog probe failed')
   assert.equal(await result.locator('.inline-warning code').innerText(), model)
   assert.ok(await result.getByText(probeError, { exact: true }).isVisible())
-  assert.ok(await result.getByRole('button', { name: 'Save as manual model' }).isVisible())
+  const save = result.getByRole('button', { name: 'Save as manual model' })
+  assert.ok(await save.isVisible())
+  await save.click()
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(), /store this upstream key.*04:00 \(Shanghai\)/)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
   await fitsPhone(page)
   await language(page, 'zh-CN')
   assert.equal(await control(page, 'API Key').inputValue(), 'synthetic-key')
@@ -171,6 +183,9 @@ test('a pinned hint is dismissed with its page while the playground keeps the dr
 }, async ({ page }) => {
   const form = page.locator('.playground-form')
   const message = control(form, '用户消息')
+  for (const label of ['输出模式', '用户消息', '系统提示词', 'Temperature', 'Top P', 'Max Tokens']) {
+    assert.equal(await form.getByRole('button', { name: '了解' + label, exact: true }).count(), 0)
+  }
   const draft = 'read help and keep editing'
   await message.fill(draft)
   const tooltip = page.getByRole('tooltip')

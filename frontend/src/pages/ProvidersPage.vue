@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { selectedZoneName } from '../i18n/time.ts'
 import { providerText as t } from '../i18n/messages/providers.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api, jsonBody } from '../api.ts'
 import { revisionHeaders } from '../revisionHeaders.ts'
 import { useRecordTarget } from '../useRecordTarget.ts'
 import { useKeyDestination } from '../useKeyDestination.ts'
+import SettingHelp from '../components/SettingHelp.vue'
 import FormField from '../components/FormField.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import PageErrors from '../components/PageErrors.vue'
@@ -18,10 +20,10 @@ import ModelsDialog from '../features/providers/ModelsDialog.vue'
 import CleanupDialog from '../features/providers/CleanupDialog.vue'
 import { useModelCatalog, useProviderNotice } from '../features/providers/catalog.ts'
 import { useCleanup } from '../features/providers/cleanup.ts'
-import { shortened, syncError } from '../features/providers/sync.ts'
+import { nextProviderSync, shortened, syncError } from '../features/providers/sync.ts'
 import type { Provider, Protocol, Route } from '../types.ts'
 import { noticeRef, noticeText } from '../i18n/notice.ts'
-import { errorMessage, errorNotice, formatDate } from '../format.ts'
+import { errorMessage, errorNotice, formatClock, formatDate } from '../format.ts'
 import { normalizeProviders, normalizeRoutes } from '../normalize.ts'
 import { busy, rereadModels, running, withProviders } from '../providerWork.ts'
 import { findUpstreamPreset, matchUpstreamPreset, upstreamPresets, type UpstreamPresetID } from '../upstreamPresets.ts'
@@ -158,7 +160,7 @@ onMounted(() => load())
 
 <template>
   <div>
-    <PageHeader eyebrow="Gateway / Providers" :title="t('title')" :description="t('description')">
+    <PageHeader :title="t('title')">
       <template #actions>
         <button class="button button--secondary" type="button" :disabled="running.size > 0 || cleanupSaving" @click="openCleanup()">{{ t('cleanup') }}</button>
         <button class="button button--primary" type="button" @click="openCreate">{{ t('add') }}</button>
@@ -190,7 +192,7 @@ onMounted(() => load())
               <td>
                 <span :class="{ 'gw-pages-danger': syncError(provider) }">{{ syncError(provider) ? t('lastFailed', { time: formatDate(provider.last_sync_at) }) : formatDate(provider.last_sync_at) }}</span>
                 <small v-if="syncError(provider)" class="table-subline gw-pages-danger gw-pages-sync-error" :title="provider.last_sync_error">{{ shortened(syncError(provider)) }}</small>
-                <small class="table-subline">{{ t('next', { time: formatDate(provider.next_sync_at) }) }}</small>
+                <small v-if="provider.auto_sync" class="table-subline">{{ t('next', { time: formatDate(nextProviderSync(provider.next_sync_at)) }) }}</small>
               </td>
               <td class="align-right row-actions">
                 <button class="text-button" type="button" @click="openModels(provider)">{{ t('models') }}</button>
@@ -209,12 +211,12 @@ onMounted(() => load())
     <ModalDialog v-if="editing" :busy="editing.saving" :dirty="dirty" :error="editing.error" :title="editing.record ? t('editTitle') : t('add')" @close="close">
       <form id="provider-form" class="form-stack editor-form" autocomplete="off" @submit.prevent="save">
         <fieldset class="form-stack">
-          <legend>{{ t('connection') }}</legend>
+          <legend>{{ t('connection') }} <SettingHelp :label="t('connection')" :text="t('connectionHelp')" /></legend>
           <div class="form-grid">
-            <FormField :label="t('name')" :help="t('nameHelp')" v-slot="control">
+            <FormField :label="t('name')" v-slot="control">
               <input v-bind="control" v-model.trim="form.name" required :placeholder="t('nameHint')" />
             </FormField>
-            <FormField :label="t('preset')" :help="t('presetHelp')" v-slot="control">
+            <FormField :label="t('preset')" v-slot="control">
               <select v-bind="control" v-model="urlPreset" @change="applyURLPreset">
                 <option value="custom">{{ t('custom') }}</option>
                 <option v-for="preset in upstreamPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
@@ -222,14 +224,14 @@ onMounted(() => load())
             </FormField>
           </div>
           <div class="form-grid">
-            <FormField :label="t('protocol')" :help="t('protocolHelp')" v-slot="control">
+            <FormField :label="t('protocol')" v-slot="control">
               <select v-bind="control" v-model="form.protocol" @change="urlPreset = 'custom'">
                 <option value="openai">OpenAI-compatible</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="gemini">Gemini</option>
               </select>
             </FormField>
-            <FormField label="Base URL" :help="t('urlHelp')" v-slot="control">
+            <FormField label="Base URL" v-slot="control">
               <input v-bind="control" v-model.trim="form.base_url" required type="url" spellcheck="false" placeholder="https://api.example.com/v1" @input="urlPreset = 'custom'" />
             </FormField>
           </div>
@@ -240,9 +242,9 @@ onMounted(() => load())
           <p v-else-if="editing.record && needsKey" class="inline-warning" role="status">{{ t('serverChanged') }}</p>
         </fieldset>
         <fieldset class="form-stack">
-          <legend>{{ t('discovery') }}</legend>
+          <legend>{{ t('discovery') }} <SettingHelp v-if="!editing.record" :label="t('discovery')" :text="t('discoveryHelp')" /></legend>
           <div :class="{ 'form-grid': !editing.record }">
-            <FormField v-if="!editing.record" :label="t('modelName')" :help="t('modelHint')" v-slot="control">
+            <FormField v-if="!editing.record" :label="t('modelName')" v-slot="control">
               <input v-bind="control" v-model.trim="form.model" spellcheck="false" :placeholder="t('modelExample')" />
             </FormField>
             <FormField :label="t('ownerFilter')" :help="t('ownerRule')" v-slot="control">
@@ -251,11 +253,11 @@ onMounted(() => load())
           </div>
           <p v-if="form.model_owner && form.protocol !== 'openai'" class="inline-warning" role="status">{{ t('ownerUnsupported') }}</p>
           <p v-else-if="form.model_owner && editing.record" class="inline-warning" role="status">{{ t('ownerChange') }}</p>
-          <FormField toggle :label="t('schedule')" :help="t('scheduleHint')" v-slot="control">
+          <FormField toggle :label="t('schedule', { time: formatClock(nextProviderSync(editing.record?.auto_sync ? editing.record.next_sync_at : undefined)), zone: selectedZoneName })" v-slot="control">
             <input v-bind="control" v-model="form.auto_sync" type="checkbox" />
           </FormField>
         </fieldset>
-        <FormField :label="t('notes')" :help="t('notesHelp')" v-slot="control">
+        <FormField :label="t('notes')" v-slot="control">
           <textarea v-bind="control" v-model="form.note" rows="2" :placeholder="t('notesHint')" />
         </FormField>
       </form>

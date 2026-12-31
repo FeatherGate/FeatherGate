@@ -23,10 +23,10 @@ function insertExample() {
 
 <template>
   <div v-if="prompt.api === 'transcriptions'" class="form-grid">
-    <FormField :label="t('language')" :help="t('languageHelp')" v-slot="control">
+    <FormField :label="t('language')" v-slot="control">
       <input v-bind="control" v-model="prompt.language" type="text" :placeholder="t('languageHint')" spellcheck="false">
     </FormField>
-    <FormField :label="t('responseFormat')" :help="t('formatHelp')" v-slot="control">
+    <FormField :label="t('responseFormat')" v-slot="control">
       <select v-bind="control" v-model="prompt.response_format">
         <option value="json">{{ t('jsonDefault') }}</option>
         <option value="text">text</option>
@@ -46,7 +46,7 @@ function insertExample() {
   </div>
   <template v-else-if="prompt.api === 'responses'">
     <div class="form-grid">
-      <FormField v-for="[field, values] in selects" :key="field" :label="t(field)" :help="t(field === 'summary' ? 'summaryHelp' : 'verbosityHelp')" v-slot="control">
+      <FormField v-for="[field, values] in selects" :key="field" :label="t(field)" v-slot="control">
         <select v-bind="control" v-model="prompt[field]">
           <option value="default">{{ t('defaultOption') }}</option>
           <option v-for="value in values" :key="value" :value="value">{{ value }}</option>
@@ -56,12 +56,12 @@ function insertExample() {
     <FormField :label="t('previous')" :help="t('previousHelp')" v-slot="control">
       <input v-bind="control" v-model="prompt.previous_response_id" type="text" placeholder="resp_…" spellcheck="false">
     </FormField>
-    <FormField toggle :label="t('store')" :help="t('storeHelp')" v-slot="control">
+    <FormField toggle :label="t('store')" v-slot="control">
       <input v-bind="control" v-model="prompt.store" type="checkbox">
     </FormField>
     <p v-if="prompt.store" class="inline-warning" role="status">{{ t('storeWarning') }}</p>
   </template>
-  <FormField v-else-if="prompt.stream" toggle :label="t('usage')" :help="t('usageHelp')" v-slot="control">
+  <FormField v-else-if="prompt.stream" toggle :label="t('usage')" v-slot="control">
     <input v-bind="control" v-model="prompt.include_usage" type="checkbox">
   </FormField>
 </template>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { commonText as t } from '../i18n/messages/common.ts'
-import { displayTimeZone } from '../i18n/time.ts'
 import { api } from '../api'
 
 const online = ref<boolean | null>(null)
@@ -37,7 +36,6 @@ onBeforeUnmount(() => {
     <span class="live-dot" />
     <div>
       <strong>{{ online === null ? t('connect') : online ? 'Gateway online' : t('offline') }}</strong>
-      <small>{{ displayTimeZone }}</small>
     </div>
   </div>
 </template>
