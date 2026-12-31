@@ -3,7 +3,7 @@
   <img src="assets/brand/feathergate.svg" alt="FeatherGate" width="360">
 </picture>
 
-简体中文 · [English](README.en.md)　｜　[下载 v0.1.0](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) · [快速开始](#快速开始) · [控制台](#控制台) · [性能实测](#性能实测) · [部署与升级](docs/deploy.md)
+简体中文 · [English](README.en.md)　｜　[下载 v0.1.1](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.1) · [快速开始](#快速开始) · [控制台](#控制台) · [性能实测](#性能实测) · [部署与升级](docs/deploy.md)
 
 **FeatherGate 是轻量的自托管 AI 网关。** 给应用一个固定入口，在自己的服务器上管理模型、线路和密钥。
 
@@ -80,13 +80,15 @@ print(reply.choices[0].message.content)
 
 ## 控制台
 
-截图使用合成数据。下排两张图展示同一次调用。首选线路返回 429 后，备用线路 `orbit-mini` 成功接管，日志里记了一次换线。
+请求日志默认显示每次调用的费用。点 **显示列**，可以加上首文字耗时、生成速度，或将重试次数单独列出。概览和使用统计按你选择的时区划分日期，从统计跳到日志时会保留同一时间范围。
+
+以下截图使用合成数据。下排两张图展示同一次调用。首选线路返回 429 后，网关切换到 `orbit-mini` 并成功返回，日志显示重试 1 次。
 
 | 今日流量与最近七天趋势 | 按线路拆分费用 |
 | --- | --- |
 | [![Dashboard 请求与模型分布](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png) | [![使用统计和费用构成](docs/screenshots/usage.png)](docs/screenshots/usage.png) |
-| **查看单次请求的耗时与结果** | **在 Playground 验证备用线路** |
-| [![请求日志和切换次数](docs/screenshots/requests.png)](docs/screenshots/requests.png) | [![Playground 中模型组切换后的响应](docs/screenshots/playground.png)](docs/screenshots/playground.png) |
+| **查看单次请求的费用与耗时** | **在 Playground 验证备用线路** |
+| [![请求日志中的费用和重试次数](docs/screenshots/requests.png)](docs/screenshots/requests.png) | [![Playground 中模型组切换后的响应](docs/screenshots/playground.png)](docs/screenshots/playground.png) |
 
 ## 性能实测
 
@@ -94,6 +96,6 @@ print(reply.choices[0].message.content)
 | ---: | ---: | ---: | ---: |
 | **12.39 MiB** | **14.00 MiB** | **约 0.85 ms** | **1,431 请求/秒** |
 
-Linux amd64 本机实测，取五轮中位数。额外耗时为经过网关与直连模拟上游的响应耗时中位数之差。测试使用短请求和即时回复，不含公网、TLS 和模型推理。[查看流式首段耗时、故障切换与复测命令](docs/benchmarks.md)。
+以上沿用 v0.1.0 发布时的测试结果，取 Linux amd64 本机五轮实测的中位数。额外耗时为经过网关与直连模拟上游的响应耗时中位数之差。测试使用短请求和即时回复，不含公网、TLS 和模型推理。[查看流式首段耗时、故障切换与复测命令](docs/benchmarks.md)。
 
 [部署、备份与恢复](docs/deploy.md) · [配置内存](docs/performance.md) · [开发与测试](docs/development.md) · [添加上游协议](docs/adapter-contract.md) · [贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md) · [更新记录](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [MIT 许可证](LICENSE)

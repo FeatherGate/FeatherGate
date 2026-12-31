@@ -40,7 +40,9 @@ curl --cacert "$HOME/gateway-local.crt" -i https://127.0.0.1/v1/models
 
 ## Linux 二进制
 
-从 [GitHub Releases](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) 下载对应系统架构的压缩包和 `SHA256SUMS`，放在同一个空目录中。运行 `sha256sum --ignore-missing -c SHA256SUMS`，确认已下载的文件显示 `OK` 后解压，进入解压出的目录。使用预编译包时跳过下面第一行。
+预编译包需要 glibc 2.34 或更高版本。运行 `uname -m` 查看架构，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
+
+从 [GitHub Releases](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.1) 下载对应系统架构的压缩包和 `SHA256SUMS`，放在同一个空目录中。运行 `sha256sum --ignore-missing -c SHA256SUMS`，确认已下载的文件显示 `OK` 后解压，进入解压出的目录。使用预编译包时跳过下面第一行。
 
 自行编译需要 Go 1.26 或更高版本、GCC、libc 开发文件、Bash 和 Python 3。仓库自带编译好的控制台。新安装示例将数据放在用户目录。
 

@@ -40,7 +40,9 @@ curl --cacert "$HOME/gateway-local.crt" -i https://127.0.0.1/v1/models
 
 ## Linux binary
 
-Download the archive for your architecture and `SHA256SUMS` from [GitHub Releases](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) into the same empty directory. Run `sha256sum --ignore-missing -c SHA256SUMS` and check that the downloaded archive shows `OK`. Extract it, enter the extracted directory and skip the first command below.
+The prebuilt packages require glibc 2.34 or later. Run `uname -m` to check your architecture. Choose `amd64` for `x86_64` and `arm64` for `aarch64`.
+
+Download the archive for your architecture and `SHA256SUMS` from [GitHub Releases](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.1) into the same empty directory. Run `sha256sum --ignore-missing -c SHA256SUMS` and check that the downloaded archive shows `OK`. Extract it, enter the extracted directory and skip the first command below.
 
 Building from source requires Go 1.26 or later, GCC, libc development files, Bash and Python 3. The console bundle is included.
 

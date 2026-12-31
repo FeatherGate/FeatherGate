@@ -3,7 +3,7 @@
   <img src="assets/brand/feathergate.svg" alt="FeatherGate" width="360">
 </picture>
 
-[简体中文](README.md) · English　｜　[Download v0.1.0](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.0) · [Quick start](#quick-start) · [Console](#console) · [Benchmarks](#benchmarks) · [Deployment and upgrades](docs/deploy.en.md)
+[简体中文](README.md) · English　｜　[Download v0.1.1](https://github.com/FeatherGate/FeatherGate/releases/tag/v0.1.1) · [Quick start](#quick-start) · [Console](#console) · [Benchmarks](#benchmarks) · [Deployment and upgrades](docs/deploy.en.md)
 
 **FeatherGate is a lightweight, self-hosted AI gateway.** Give your apps one endpoint and manage providers, routes and keys on your own server.
 
@@ -80,13 +80,15 @@ Other clients with a configurable base URL can use the same URL, gateway key and
 
 ## Console
 
-These screenshots use synthetic data. In the bottom row, the first route returned 429, the gateway switched to `orbit-mini`, and the log recorded one fallback.
+Request logs show the cost of each call by default. Open **Columns** to add time to first text, tokens per second or a separate retry count. The dashboard and usage reports group requests by date in your selected time zone. Opening the logs from a report preserves the same time range.
+
+These screenshots use synthetic data. The bottom row shows the same request in both views. The first route returned 429, the gateway switched to `orbit-mini`, and the request succeeded after one retry.
 
 | Today's traffic and seven-day trends | Cost by route |
 | --- | --- |
 | [![Dashboard with request volume and model mix](docs/screenshots/dashboard-en.png)](docs/screenshots/dashboard-en.png) | [![Usage and cost breakdown](docs/screenshots/usage-en.png)](docs/screenshots/usage-en.png) |
-| **Investigate a request** | **Test a fallback in Playground** |
-| [![Request logs showing timing and fallback counts](docs/screenshots/requests-en.png)](docs/screenshots/requests-en.png) | [![Playground response after switching routes](docs/screenshots/playground-en.png)](docs/screenshots/playground-en.png) |
+| **Check the cost and timing of a request** | **Test a fallback in Playground** |
+| [![Request logs showing costs and retry counts](docs/screenshots/requests-en.png)](docs/screenshots/requests-en.png) | [![Playground response after switching routes](docs/screenshots/playground-en.png)](docs/screenshots/playground-en.png) |
 
 ## Benchmarks
 
@@ -94,6 +96,6 @@ These screenshots use synthetic data. In the bottom row, the first route returne
 | ---: | ---: | ---: | ---: |
 | **12.39 MiB** | **14.00 MiB** | **~0.85 ms** | **1,431 requests/s** |
 
-Medians of five Linux amd64 runs. Added latency compares median response times through the gateway and directly to the mock. Short requests received immediate replies over loopback HTTP, excluding WAN, TLS and inference. [Streaming, fallback and reproduction steps](docs/benchmarks.md).
+These figures come from the v0.1.0 release benchmarks and show medians from five runs on Linux amd64. Added latency compares median response times through the gateway and directly to the mock. Short requests received immediate replies over loopback HTTP, excluding WAN, TLS and inference. [Streaming, fallback and reproduction steps](docs/benchmarks.md).
 
 [Deployment, backup and restore](docs/deploy.en.md) · [Memory settings](docs/chat-resource-policy.md) · [Development and tests (中文)](docs/development.md) · [Adding a provider protocol (中文)](docs/adapter-contract.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)

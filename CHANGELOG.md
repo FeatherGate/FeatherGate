@@ -1,5 +1,21 @@
 # 变更记录 · Changelog
 
+## v0.1.1 · 2026-12-31
+
+### 请求日志与统计
+
+- 请求日志默认显示单次费用，有重试时在结果下方显示次数。点 **显示列** 可单独列出重试次数、首文字耗时等。浏览器会记住选择，计价规则不变。
+- 概览和使用统计按所选时区划分日期，图表可区分夏令时回拨时重复的小时。每日额度重置和定时任务仍按上海时间执行。
+- 自定义日期范围包含结束日，最晚统计到查询时刻。跳转到日志时保留原时间范围，CSV 文件名也使用所选时区的日期。
+- 中文界面的时区列表改用中文地名。表单合并了重复提示，保留计价和权限等说明。
+
+### Request logs and reports
+
+- Request logs now show a cost column by default. Retry counts appear under the result. Open **Columns** to show retries separately or add fields such as time to first text. Your browser remembers your selection. Pricing rules are unchanged.
+- The dashboard and usage reports group requests by date in the selected time zone. Charts distinguish repeated hours when clocks move back. Daily quota resets and scheduled jobs still follow Shanghai time.
+- Custom date ranges include the end date. If you select today or a later date, the report runs through the current time. Links to logs preserve the time range. CSV filenames use dates in the selected zone.
+- The time zone picker shows Chinese place names in the Chinese interface. Forms combine repeated hints and keep guidance on pricing and permissions.
+
 ## v0.1.0 · 2026-12-29
 
 ### 功能与部署
